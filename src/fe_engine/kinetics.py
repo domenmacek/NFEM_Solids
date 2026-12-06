@@ -18,54 +18,37 @@ from collections.abc import Callable
 from numpy import array, zeros, append, size, reshape, transpose, matmul, identity, take, repeat, ndarray, float64
 from numpy.typing import NDArray
 
+
 def kinetics(domain):
-    """
-    Loop over all elements in the domain, compute their local stresses
-    and material tangents, and store the results back on the domain.
-    """
-    # TODO: Iterate over every element in the domain (domain.elements gives
-    #       element IDs and their node IDs; only the element ID is needed here).
-    #
-    #   For each element:
-    #     1. Retrieve the element's deformation gradient (domain.el_F[el_ID])
-    #        and Green-Lagrange strain (domain.el_E[el_ID]).
-    #     2. Retrieve the material model (domain.mat) and its parameters
-    #        (domain.mat_par).
-    #     3. Call element_kinetics(...) to obtain the material tangent (D_SE_e)
-    #        and the 2nd Piola-Kirchhoff stress (PK2_e) for this element.
-    #     4. Write D_SE_e into domain.el_D_SE[el_ID] and PK2_e into
-    #        domain.el_PK2[el_ID].
+    for el_ID, _el_nodeIDs in domain.elements.items():
+        el_F = domain.el_F[el_ID]
+        el_E = domain.el_E[el_ID]
+        mat = domain.mat
+        mat_par = domain.mat_par
+        D_SE_e, PK2_e = element_kinetics(el_F, el_E, mat, mat_par)
+
+        domain.el_D_SE[el_ID] = D_SE_e
+        domain.el_PK2[el_ID] = PK2_e
+
     return
 
 
 def element_kinetics(el_F: NDArray[float64], el_E: NDArray[float64], mat: Callable, mat_par: dict):
     """
     Computes the local stresses.
-
-    Returns
-    -------
-    D_SE_e : NDArray[float64], shape (6, 6, ngp)
-        Material tangent (dS/dE) at each Gauss point.
-    PK2_e : NDArray[float64], shape (6, ngp)
-        2nd Piola-Kirchhoff stress (Voigt notation) at each Gauss point.
     """
+
     F_e: NDArray[float64] = el_F
     E_e: NDArray[float64] = el_E
 
-    # TODO: Determine the number of Gauss points (ngp) from the shape of el_F.
-    #       The Gauss-point index is the last (third) axis of el_F.
-    ngp: int = ...
-
-    # Pre-allocate output arrays (Fortran-ordered, float64).
+    ngp: int = el_F.shape[2]
+    
     D_SE_e: NDArray[float64] = np.zeros((6, 6, ngp), dtype='float64', order='F')
     PK2_e: NDArray[float64] = np.zeros((6, ngp), dtype='float64', order='F')
+    
 
-    # TODO: For each Gauss point p in 0 .. ngp-1:
-    #         - Evaluate the material model `mat` at the strain of that Gauss
-    #           point (E_e[:, p]) together with mat_par.
-    #         - The material model returns (tangent, stress) for that point.
-    #         - Store the tangent into D_SE_e[:, :, p] and the stress into
-    #           PK2_e[:, p].
+    # for each Gauss point
+    for p in range(ngp):
+        D_SE_e[:, :, p], PK2_e[:, p] = mat(E_e[:, p], mat_par)
 
     return D_SE_e, PK2_e
-

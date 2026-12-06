@@ -4,7 +4,7 @@ Affiliation: RWTH Aachen University / Institute of Applied Mechanics (IFAM)
 Email: domen.macek@ifam.rwth-aachen.de
 
 Created: 2025-06-01
-Last Modified: 2026-06-16
+Last Modified: 2026-06-24
 
 License: MIT
 """
@@ -14,6 +14,7 @@ import numpy as np
 
 from src.fe_engine.domain import Domain
 from src.fe_engine.mech import solve_problem
+from src.fe_engine.fem_diagnostic import check_symmetry, check_eigenvalues, plot_sparsity_pattern
 
 from src.material.StVenantKirchhoff import StVenantKirchhoff
 
@@ -35,7 +36,7 @@ mesh_config: dict = {
         'a': 10.,  # length
         'b': 10.,   # width
         'c': 10.,   # height
-        'n_a': 1,  # number of elements in x-direction
+        'n_a': 2,  # number of elements in x-direction
         'n_b': 1,   # number of elements in y-direction
         'n_c': 1,   # number of elements in z-direction
     },
@@ -93,33 +94,17 @@ def run( ):
     domain.mat = mat # material model
     domain.mat_par = mat_par # material parameters
     
-
-    #### prescribe the displacements -----------------------------------
-    ux = 0.1
-    uy = uz = 0.03
-    domain.U = 100*np.array([
-        0.0, 0.0, 0.0,   # Node 0
-        0.0, -uy, 0.0,   # Node 1
-        ux, 0.0,  0.0,   # Node 2
-        ux, -uy,  0.0,   # Node 3
-
-        0.0, 0.0, -uz,   # Node 4
-        0.0, -uy, -uz,   # Node 5
-        ux, 0.0,  -uz,   # Node 6
-        ux, -uy,  -uz,   # Node 7
-        
-    ], dtype=np.float64)
-    
-
-    # solve the problem
-    solve_problem(domain)
+    #### solve the problem -----------------------------------------------------
+    F_int_i, K_T_i = solve_problem(domain)
     np.set_printoptions(linewidth=200)
-    gp = 2 # Gauss point ID
-    print(f"2. PK stress tensor:\n {domain.el_PK2[0][:,gp]}")
-    print(f"Material tangent:\n {domain.el_D_SE[0][:,:,gp]}")
 
-    ### Plot the results ---------------------------------------------
-    plot_results(quantities, domain, cells_arr, plt_conf)
+    print(f"internal force vector:\n {F_int_i}")
+    plot_sparsity_pattern(K_T_i)
+    check_symmetry(K_T_i)
+    check_eigenvalues(K_T_i)
+    
+    # ### Plot the results ---------------------------------------------
+    # plot_results(quantities, domain, cells_arr, plt_conf)
 
     return
 
