@@ -25,105 +25,6 @@ import src.fe_engine.kinematics as kinem
 ####################################################################################
 #                                   Local computation
 ####################################################################################
-"""
-Programming Exercise: Element Tangent Stiffness and Internal Force (3D, Total Lagrangian)
-=========================================================================================
-
-You will implement the two core element-level routines of a nonlinear finite
-element solver for 3D solid mechanics in a Total Lagrangian (TL) setting:
-
-    element_K_T    ->  element tangent stiffness  K_T = K_material + K_geometric
-    element_F_int  ->  element internal force     F_int = integral( B^T * S ) dV
-
-Theory recap
-------------
-* Strain measure : Green-Lagrange strain E, Voigt order [E11,E22,E33,2E12,2E23,2E13].
-* Stress         : 2nd Piola-Kirchhoff stress S (PK2), same Voigt ordering.
-* Kinematics     : The deformation gradient F couples the material shape-function
-                   gradients (dN/dX) to the strain variation -> NONLINEAR B matrix.
-* Tangent        : K_T = integral( B^T * D * B ) dV  +  K_geo
-                   where D = dS/dE is the material tangent and K_geo is the
-                   geometric (initial-stress / stress-stiffening) term.
-
-Numerical integration uses Gauss quadrature: every field is supplied per Gauss
-point (gp). Weight each gp contribution by  detJ * weight  and sum over gps.
-
-DOF layout is node-interleaved: node I owns the 3 consecutive global DOFs
-    [3*nodeID, 3*nodeID+1, 3*nodeID+2].
-
-The DOF mapping and the COO index arrays (Row, Col / dofs_i) are GIVEN.
-Your work is marked `# TODO`. How you reshape/index the raw inputs and how you
-build the B matrix is up to you.
-"""
-
-def element_F_int(
-    el_nodeIDs: NDArray[np.int64],
-    el_detJ: NDArray[np.float64],
-    el_DxN: NDArray[np.float64],
-    el_F: NDArray[np.float64],
-    el_PK2: NDArray[np.float64],
-    el_weights: NDArray[np.float64],
-):
-    """
-    Compute the element internal force vector (3D, Total Lagrangian).
-
-    Inputs
-    ------
-    el_nodeIDs : (nnode,)
-    el_detJ    : (ngp,)
-    el_DxN     : (ngp, nnode, 3)
-    el_F       : (3, 3, ngp)
-    el_PK2     : (6, ngp)
-    el_weights : (ngp,)
-
-    Returns
-    -------
-    dofs_i, F_int_e
-        dofs_i   : (dofel,)  global DOF indices
-        F_int_e  : (dofel,)  internal force vector (Fortran-raveled)
-    """
-    doflocal: int = 3
-    numOfNodes: int = len(el_nodeIDs)
-    dofel: int = doflocal * numOfNodes
-    ngp: int = el_detJ.shape[0]
-
-    # ------------------------------------------------------------------
-    # DOF mapping (GIVEN)
-    # ------------------------------------------------------------------
-    el_nodeIDs = np.asarray(el_nodeIDs)
-    dofs_i = np.repeat(el_nodeIDs * doflocal, doflocal) + np.tile(
-        np.arange(doflocal), numOfNodes
-    )
-
-    # ------------------------------------------------------------------
-    # TASK 1 - Nonlinear strain-displacement matrix B
-    # ------------------------------------------------------------------
-    # In the TL formulation the variation of Green-Lagrange strain is dE = B du.
-    # For each Gauss point g and node I, B_I is a (6 x 3) block. Let
-    #   g_a = dN_I/dX_a              (component a of the shape-function gradient)
-    #   f_b = F[:, b]               (column b of the deformation gradient, a 3-vec)
-    # Then the six Voigt rows of B_I (each a 3-vector over the local DOFs) are:
-    #   row 0 (11): g0 * f0
-    #   row 1 (22): g1 * f1
-    #   row 2 (33): g2 * f2
-    #   row 3 (12): g1 * f0 + g0 * f1
-    #   row 4 (23): g2 * f1 + g1 * f2
-    #   row 5 (13): g2 * f0 + g0 * f2
-    # Build B for every Gauss point and node. The implementation is up to you.
-    # TODO: B = ...
-
-    # ------------------------------------------------------------------
-    # TASK 2 - Internal force and assembly
-    # ------------------------------------------------------------------
-    # Per Gauss point the nodal internal force block is  B^T * S, where
-    # S = el_PK2[:, g] is the PK2 stress in Voigt form (6,). Accumulate over all
-    # Gauss points, weighting each by  el_detJ[g] * el_weights[g], to obtain the
-    # element internal force vector F_int_e of shape (dofel,). Keep the
-    # node-interleaved DOF layout (consistent with dofs_i), then ravel(order='F').
-    # TODO: F_int_e = ...
-
-    # TODO: return dofs_i, F_int_e.ravel(order='F')
-    raise NotImplementedError("Complete TASK 1-2, then return dofs_i, F_int_e.ravel(order='F').")
 
 
 def element_K_T(
@@ -135,93 +36,144 @@ def element_K_T(
     el_PK2: NDArray[np.float64],
     el_weights: NDArray[np.float64],
 ):
-    """
-    Compute the element tangent stiffness matrix (3D, Total Lagrangian).
-
-    Inputs
-    ------
-    el_nodeIDs : (nnode,)         global node IDs of this element
-    el_detJ    : (ngp,)           Jacobian determinant at each Gauss point
-    el_DxN     : (ngp, nnode, 3)  material shape-function gradients dN/dX
-    el_F       : (3, 3, ngp)      deformation gradient at each Gauss point
-    el_D_SE    : (6, 6, ngp)      material tangent dS/dE (Voigt) per Gauss point
-    el_PK2     : (6, ngp)         2nd Piola-Kirchhoff stress (Voigt) per Gauss point
-    el_weights : (ngp,)           Gauss weights
-
-    Returns
-    -------
-    Row, Col, K_e_flat
-        Row, Col : (dofel*dofel,)  global DOF indices for COO-style assembly
-        K_e_flat : (dofel*dofel,)  element stiffness flattened in Fortran order
-    """
     doflocal: int = 3
     numOfNodes: int = len(el_nodeIDs)
     dofel: int = doflocal * numOfNodes
     ngp: int = el_detJ.shape[0]
 
-    # ------------------------------------------------------------------
-    # DOF mapping + COO index arrays (GIVEN)
-    # ------------------------------------------------------------------
+    # DOF mapping
     el_nodeIDs = np.asarray(el_nodeIDs)
     dofs_i = np.repeat(el_nodeIDs * doflocal, doflocal) + np.tile(
         np.arange(doflocal), numOfNodes
     )
-    Row = np.repeat(dofs_i, dofel)   # (dofel*dofel,)
-    Col = np.tile(dofs_i, dofel)     # (dofel*dofel,)
+    Row = np.repeat(dofs_i, dofel)
+    Col = np.tile(dofs_i, dofel)
 
-    # ------------------------------------------------------------------
-    # TASK 1 - Nonlinear strain-displacement matrix B
-    # ------------------------------------------------------------------
-    # Identical to TASK 1: build the (6 x 3) B block for every
-    # Gauss point and node from dN/dX and the columns of F.
-    # TODO: B = ...
+    factors = el_detJ * el_weights
+
+    # reshape inputs
+    F_all = np.transpose(el_F, (2, 0, 1))  # (ngp,3,3)
+    D_SE_all = np.transpose(el_D_SE, (2, 0, 1))  # (ngp,6,6)
+    S_all = np.transpose(el_PK2, (1, 0))  # (ngp,6)
+
+    d0 = el_DxN[:, :, 0]
+    d1 = el_DxN[:, :, 1]
+    d2 = el_DxN[:, :, 2]
+
+    F0 = F_all[:, :, 0]
+    F1 = F_all[:, :, 1]
+    F2 = F_all[:, :, 2]
+
+    # ---- B matrix ----
+    B = np.zeros((ngp, numOfNodes, 6, 3), dtype=el_F.dtype)
+
+    B[:, :, 0, :] = d0[:, :, None] * F0[:, None, :]
+    B[:, :, 1, :] = d1[:, :, None] * F1[:, None, :]
+    B[:, :, 2, :] = d2[:, :, None] * F2[:, None, :]
+
+    B[:, :, 3, :] = d1[:, :, None] * F0[:, None, :] + d0[:, :, None] * F1[:, None, :]
+    B[:, :, 4, :] = d2[:, :, None] * F1[:, None, :] + d1[:, :, None] * F2[:, None, :]
+    B[:, :, 5, :] = d2[:, :, None] * F0[:, None, :] + d0[:, :, None] * F2[:, None, :]
+
+    # ---- material stiffness ----
+    Kmat = np.einsum('gika,gkl,gjlb->gijab', B, D_SE_all, B)
+
+    # ---- geometric stiffness ----
+    S_mat = np.zeros((ngp, 3, 3))
+    S_mat[:, 0, 0] = S_all[:, 0]
+    S_mat[:, 1, 1] = S_all[:, 1]
+    S_mat[:, 2, 2] = S_all[:, 2]
+    S_mat[:, 0, 1] = S_mat[:, 1, 0] = S_all[:, 3]
+    S_mat[:, 0, 2] = S_mat[:, 2, 0] = S_all[:, 5]
+    S_mat[:, 1, 2] = S_mat[:, 2, 1] = S_all[:, 4]
+
+    G = np.einsum('gik,gkl,gjl->gij', el_DxN, S_mat, el_DxN)
+    Kgeo = G[:, :, :, None, None] * np.eye(3)
+
+    K_gp = Kmat + Kgeo
+
+    K_gp_reshaped = K_gp.transpose(0, 1, 3, 2, 4).reshape(ngp, dofel, dofel)
+    K_e = np.tensordot(factors, K_gp_reshaped, axes=([0], [0]))
+
+    # # ---- eigenvalues for debug ----
+    # eig = eigvals(K_e)
+    # print(eig)
+
+    return Row, Col, K_e.ravel(order='F')
+
+
+def element_F_int(
+    el_nodeIDs: NDArray[np.int64],
+    el_detJ: NDArray[np.float64],
+    el_DxN: NDArray[np.float64],
+    el_F: NDArray[np.float64],
+    el_PK2: NDArray[np.float64],
+    el_weights: NDArray[np.float64],
+):
+    """
     
-    # ------------------------------------------------------------------
-    # TASK 3 - Material stiffness
-    # ------------------------------------------------------------------
-    # Per Gauss point:  K_mat^(g) = B^T * D * B   with D = el_D_SE[:, :, g] (6x6).
-    # This yields a 3x3 coupling block for every node pair (I, J).
-    # Accumulate the material contribution over all Gauss points, weighting each
-    # by  el_detJ[g] * el_weights[g].
-    # TODO: K_mat = ...
+    Compute the element internal force vector (3D)
 
-    # ------------------------------------------------------------------
-    # TASK 4 - Geometric (initial-stress) stiffness
-    # ------------------------------------------------------------------
-    # a) Rebuild the PK2 stress as a 3x3 matrix S from its Voigt vector
-    #    el_PK2[:, g] = [S11, S22, S33, S12, S23, S13]:
-    #       diagonal     : S[0,0]=S11, S[1,1]=S22, S[2,2]=S33
-    #       off-diagonal : S[0,1]=S[1,0]=S12, S[1,2]=S[2,1]=S23, S[0,2]=S[2,0]=S13
-    # b) Scalar geometric coupling for node pair (I, J):
-    #       G_IJ = gradN_I . S . gradN_J
-    # c) The geometric block is G_IJ * I_3 (the 3x3 identity).
-    # Accumulate over all Gauss points with the same detJ*weight weighting.
-    # TODO: K_geo = ...
+    Inputs:
+    -------
+    el_nodeIDs : (nnode,)
+    el_detJ    : (ngp,)
+    el_DxN     : (ngp, nnode, 3)
+    el_F       : (3, 3, ngp)
+    el_PK2     : (6, ngp)
+    el_weights : (ngp,)
 
-    # ------------------------------------------------------------------
-    # TASK 5 - Assemble and flatten for the sparse assembler
-    # ------------------------------------------------------------------
-    # Combine the material and geometric parts into the element stiffness
-    # K_e of shape (dofel, dofel), using the node-interleaved DOF layout so the
-    # 3 local DOFs sit inside each node block (consistent with dofs_i / Row / Col).
-    # Then flatten K_e to a 1D array in COLUMN-MAJOR (Fortran) order. The flat
-    # values line up entry-by-entry with Row and Col for COO sparse assembly.
-    # TODO: K_e = ...
-    # TODO: K_e_flat = K_e.ravel(order='F')
+    Returns:
+    --------
+    dofs_i, F_int_e
+    """
 
-    # TODO: return Row, Col, K_e_flat
-    raise NotImplementedError("Complete TASK 3-5, then return Row, Col, K_e.ravel(order='F').")
+    doflocal: int = 3
+    numOfNodes: int = len(el_nodeIDs)
+    dofel: int = doflocal * numOfNodes
+    ngp: int = el_detJ.shape[0]
 
+    # ---- DOF mapping ----
+    el_nodeIDs = np.asarray(el_nodeIDs)
+    dofs_i = np.repeat(el_nodeIDs * doflocal, doflocal) + np.tile(np.arange(doflocal), numOfNodes)
 
+    # ---- integration factors ----
+    factors = el_detJ * el_weights  # (ngp,)
 
+    # ---- reshape inputs ----
+    F_all = np.transpose(el_F, (2, 0, 1))    # (ngp,3,3)
+    S_all = np.transpose(el_PK2, (1, 0))     # (ngp,6)
 
+    d0 = el_DxN[:, :, 0]  # (ngp, nnode)
+    d1 = el_DxN[:, :, 1]
+    d2 = el_DxN[:, :, 2]
 
+    F0 = F_all[:, :, 0]   # (ngp,3)
+    F1 = F_all[:, :, 1]
+    F2 = F_all[:, :, 2]
 
+    # ---- build B (same as stiffness) ----
+    B = np.zeros((ngp, numOfNodes, 6, 3), dtype=el_F.dtype)
 
+    B[:, :, 0, :] = d0[:, :, None] * F0[:, None, :]
+    B[:, :, 1, :] = d1[:, :, None] * F1[:, None, :]
+    B[:, :, 2, :] = d2[:, :, None] * F2[:, None, :]
 
+    B[:, :, 3, :] = d1[:, :, None] * F0[:, None, :] + d0[:, :, None] * F1[:, None, :]
+    B[:, :, 4, :] = d2[:, :, None] * F1[:, None, :] + d1[:, :, None] * F2[:, None, :]
+    B[:, :, 5, :] = d2[:, :, None] * F0[:, None, :] + d0[:, :, None] * F2[:, None, :]
 
+    # ---- internal force vector per Gauss point ----
+    # F_int_gp: (ngp, nnode, 3)
+    F_int_gp = np.einsum('gika,gk->gia', B, S_all)
 
+    # ---- apply integration weights ----
+    F_int_gp *= factors[:, None, None]
 
+    # ---- assemble element vector ----
+    F_int_e = F_int_gp.reshape(ngp, dofel).sum(axis=0)
+
+    return dofs_i, F_int_e.ravel(order='F')
 
 
 ####################################################################################

@@ -2,187 +2,154 @@
 
 This repository contains the teaching code for **NFEM for Solids**, a module at RWTH Aachen University created by Tim Brepols. Over seven exercises, you build a nonlinear finite element code for solid mechanics in Python, step by step: from a single 8-node hexahedral element to complete Newton–Raphson simulations that compare hyperelastic material models.
 
-> **Self-study branch: exercise 4 of 7.** Each exercise starts from the solution of the previous one.
+> **Self-study branch: exercise 5 of 7.** Each exercise starts from the solution of the previous one.
 >
-> - Previous: `git checkout exercise-3`
-> - Next: `git checkout exercise-5` (contains the solution of this exercise)
+> - Previous: `git checkout exercise-4`
+> - Next: `git checkout exercise-6` (contains the solution of this exercise)
 
-# Exercise 4: Element internal force vector, element tangent matrix
+# Exercise 5: Newton-Raphson solver
 
 ## Objective
 
-In this exercise, you implement two element-level routines that are central to an implicit nonlinear finite element solver for 3D solid mechanics in a *Total Lagrangian* (TL) $`\mathbf{S},\mathbf{E}`$ setting:
-
-- `element_F_int` — the element internal force vector $`\mathbf{f}^{e}_{\mathrm{int}}`$, and
-
-- `element_K_T` — the element tangent matrix $`\mathbf{K}^{e}_{T}`$.
-
-Both quantities are evaluated by quadrature over the parent element. The element tangent splits into material and geometric contributions,
+In this exercise, you implement a **Newton–Raphson solver with incremental load stepping** for the nonlinear finite element equilibrium problem. In the notation of the lecture notes, the assembled discrete equilibrium equation is written as
 
 ```math
-\mathbf{K}^{e}_{T}
-= \mathbf{K}^{e}_{\mathrm{mat}} + \mathbf{K}^{e}_{\mathrm{geo}} .
+\mathbf{r}_{S}(\mathbf{d})
+= \mathbf{f}_{\mathrm{int}}(\mathbf{d})-\mathbf{f}_{\mathrm{ext}}
+= \mathbf{0},
 ```
 
-The Python skeleton in `src/fe_engine/assembler.py` already contains the degree-of-freedom (DOF) bookkeeping; complete the parts marked `# TODO`.
+where $`\mathbf{d}`$ is the global vector of nodal displacement degrees of freedom. Because $`\mathbf{f}_{\mathrm{int}}`$ depends nonlinearly on $`\mathbf{d}`$, equilibrium is reached by Newton iterations. To improve robustness, the external load is applied gradually by means of a scalar load factor.
+
+The implementation therefore proceeds from the local finite element routines to the global nonlinear solve: first assemble the residual vector and consistent tangent matrix on the free degrees of freedom, then use them to compute Newton corrections, update the displacement vector, and monitor convergence over all load steps.
 
 ## Notation and Setting
 
-Consider one element $`B_0^e`$ with $`n_{\mathrm{en}}`$ nodes and $`n_{\mathrm{dof}}^{e}=3n_{\mathrm{en}}`$ local degrees of freedom. Quantities are evaluated at quadrature points $`\boldsymbol{\xi}_q`$, $`q=1,\ldots,n_q`$, with weights $`w_q`$ and geometric Jacobian determinant $`\det\mathbf{J}^{e}_q`$.
+Let $`\mathbf{d}`$ collect all global nodal displacement degrees of freedom. Degrees of freedom are split into prescribed and free sets. A subscript $`(\cdot)_f`$ denotes the restriction to the free DOFs after applying Dirichlet boundary conditions, whereas $`(\cdot)_i`$ denotes the full assembled quantity before truncation.
 
-##### Kinematics and constitutive quantities.
+##### Load factor.
 
-At each quadrature point, the kinematics routine provides the deformation gradient $`\mathbf{F}^h`$ and the Green–Lagrange strain
+The reference external load vector $`\mathbf{f}_{\mathrm{ext}}`$ is applied through a scalar load factor $`\lambda\in[0,1]`$. For $`n_{\lambda}`$ load increments, use the schedule
 
 ```math
-\mathbf{E}^h = \tfrac{1}{2}\!\left((\mathbf{F}^h)^{\intercal}\mathbf{F}^h
-- \mathbf{I}\right).
+\lambda_j = \frac{j}{n_{\lambda}},
+\qquad j=0,1,\ldots,n_{\lambda},
 ```
 
-The work-conjugate stress is the second Piola–Kirchhoff stress $`\mathbf{S}^h`$. The material model provides its Voigt vector $`\{\mathbf{S}^h\}`$ and the tangent matrix $`\mathbf{D}_{SE}`$, which represents $`\mathbb{C}_{SE}`$ in Voigt notation. Following the lecture-note convention,
+so that $`\lambda_0=0`$ is the unloaded configuration and $`\lambda_{n_{\lambda}}=1`$ is the full load level.
+
+##### Residual.
+
+At a fixed load factor $`\lambda_j`$, equilibrium of the free DOFs requires
 
 ```math
-\{\mathbf{E}^h\} =
-\begin{bmatrix} E^h_{11} & E^h_{22} & E^h_{33} & 2E^h_{12} & 2E^h_{23} & 2E^h_{13}\end{bmatrix}^{\intercal},
+\mathbf{r}_{S,f}(\mathbf{d};\lambda_j)
+= \mathbf{f}_{\mathrm{int},f}(\mathbf{d})
+- \lambda_j\mathbf{f}_{\mathrm{ext},f}
+\overset{!}{=} \mathbf{0}.
+```
+
+Here $`\mathbf{r}_{S,f}`$ is the out-of-balance force vector used in the Newton iteration.
+
+##### Consistent tangent and Newton step.
+
+Linearising the residual at the current iterate $`\mathbf{d}^{(k)}`$ gives
+
+```math
+\mathbf{K}_{T,ff}^{(k)}
+= \frac{\partial \mathbf{r}_{S,f}}{\partial \mathbf{d}_f}\bigg|_{\mathbf{d}^{(k)}}
+= \frac{\partial \mathbf{f}_{\mathrm{int},f}}{\partial \mathbf{d}_f}\bigg|_{\mathbf{d}^{(k)}} .
+```
+
+The Newton correction $`\Delta\mathbf{d}^{(k)}`$ is obtained from
+
+```math
+\mathbf{K}_{T,ff}^{(k)}\Delta\mathbf{d}^{(k)}
+= -\mathbf{r}_{S,f}^{(k)},
 \qquad
-\{\mathbf{S}^h\} =
-\begin{bmatrix} S^h_{11} & S^h_{22} & S^h_{33} & S^h_{12} & S^h_{23} & S^h_{13}\end{bmatrix}^{\intercal}.
+\mathbf{d}^{(k+1)} = \mathbf{d}^{(k)} + \Delta\mathbf{d}^{(k)} .
 ```
 
-The shear ordering is $`(12,23,13)`$.
+##### Convergence measure.
 
-##### Strain–displacement matrix $`\mathbf{B}^{e}_{S}`$.
-
-The variation of the Green–Lagrange strain is written in Voigt form as
+At each load level, convergence is monitored with the relative residual norm
 
 ```math
-\{\delta\mathbf{E}^h\}=\mathbf{B}^{e}_{S}\,\delta\mathbf{d}^{e},
-\qquad
-\mathbf{B}^{e}_{S}=
-\begin{bmatrix}
-\mathbf{B}^{e}_{S,1} & \mathbf{B}^{e}_{S,2} & \cdots &
-\mathbf{B}^{e}_{S,n_{\mathrm{en}}}
-\end{bmatrix}.
+\mathrm{conv\_test}
+= \frac{\|\mathbf{r}_{S,f}\|}{\|\lambda_j\mathbf{f}_{\mathrm{ext},f}\|}
+< \texttt{tol}.
 ```
 
-For local node $`I`$, let
+The iteration must also stop if this quantity becomes non-finite (`NaN` or $`\infty`$) or if the maximum number of Newton iterations is reached without convergence.
 
-```math
-\operatorname{Grad}N_I^e =
-\begin{bmatrix} N^e_{I,1} & N^e_{I,2} & N^e_{I,3}\end{bmatrix}^{\intercal},
-\qquad
-N^e_{I,A}=\frac{\partial N_I^e}{\partial X_A}.
-```
+##### Provided routines.
 
-The corresponding $`6\times3`$ block of $`\mathbf{B}^{e}_{S}`$ is
+The following helper functions are already implemented and should only be called:
 
-```math
-\tag{1}
-\mathbf{B}^{e}_{S,I} =
-\begin{bmatrix}
-F^h_{11}N^e_{I,1} & F^h_{21}N^e_{I,1} & F^h_{31}N^e_{I,1} \\
-F^h_{12}N^e_{I,2} & F^h_{22}N^e_{I,2} & F^h_{32}N^e_{I,2} \\
-F^h_{13}N^e_{I,3} & F^h_{23}N^e_{I,3} & F^h_{33}N^e_{I,3} \\
-F^h_{11}N^e_{I,2}+F^h_{12}N^e_{I,1} &
-F^h_{21}N^e_{I,2}+F^h_{22}N^e_{I,1} &
-F^h_{31}N^e_{I,2}+F^h_{32}N^e_{I,1} \\
-F^h_{12}N^e_{I,3}+F^h_{13}N^e_{I,2} &
-F^h_{22}N^e_{I,3}+F^h_{23}N^e_{I,2} &
-F^h_{32}N^e_{I,3}+F^h_{33}N^e_{I,2} \\
-F^h_{11}N^e_{I,3}+F^h_{13}N^e_{I,1} &
-F^h_{21}N^e_{I,3}+F^h_{23}N^e_{I,1} &
-F^h_{31}N^e_{I,3}+F^h_{33}N^e_{I,1}
-\end{bmatrix}.
-```
+| **Routine**                         | **Returns / effect**                                                           |
+|:------------------------------------|:-------------------------------------------------------------------------------|
+| `assemble_F_int_F_ext(domain)`      | full vectors $`(\mathbf{f}_{\mathrm{int},i},\mathbf{f}_{\mathrm{ext},i})`$     |
+| `truncate_F_int_F_ext(domain, ...)` | free-DOF vectors $`(\mathbf{f}_{\mathrm{int},f},\mathbf{f}_{\mathrm{ext},f})`$ |
+| `assemble_K_T(domain)`              | full tangent matrix $`\mathbf{K}_{T,i}`$                                       |
+| `truncate_K_T(domain, K_T_i)`       | free-DOF tangent matrix $`\mathbf{K}_{T,ff}`$                                  |
+| `linear_spsolve(A, b)`              | sparse solve of $`\mathbf{A}\mathbf{x}=\mathbf{b}`$                            |
+| `update_u(domain, du)`              | apply increment $`\Delta\mathbf{d}`$ and return updated displacements          |
 
-Thus $`\mathbf{B}^{e}_{S}\in\mathbb{R}^{6\times 3n_{\mathrm{en}}}`$.
+##### Algorithm.
 
-##### Element internal force vector.
+The implementation follows the load-stepping Newton scheme below.
 
-The element internal force vector in the $`\mathbf{S},\mathbf{E}`$ formulation is
+**Algorithm: Newton–Raphson solver with incremental load stepping**
 
-```math
-\tag{2}
-\mathbf{f}^{e}_{\mathrm{int}}
-= \int_{B_0^e} (\mathbf{B}^{e}_{S})^{\intercal}\{\mathbf{S}^h\}\,\mathrm{d}V
-\approx
-\sum_{q=1}^{n_q}
-(\mathbf{B}^{e}_{S,q})^{\intercal}\{\mathbf{S}^h_q\}\,
-\det\mathbf{J}^{e}_q\,w_q .
-```
-
-##### Material tangent contribution.
-
-```math
-\tag{3}
-\mathbf{K}^{e}_{\mathrm{mat}}
-= \int_{B_0^e} (\mathbf{B}^{e}_{S})^{\intercal}\mathbf{D}_{SE}\,
-\mathbf{B}^{e}_{S}\,\mathrm{d}V
-\approx
-\sum_{q=1}^{n_q}
-(\mathbf{B}^{e}_{S,q})^{\intercal}\mathbf{D}_{SE,q}\,
-\mathbf{B}^{e}_{S,q}\,\det\mathbf{J}^{e}_q\,w_q .
-```
-
-##### Geometric tangent contribution.
-
-Reassemble $`\mathbf{S}^h\in\mathbb{R}^{3\times3}`$ from the Voigt vector $`\{\mathbf{S}^h\}`$. For local nodes $`I`$ and $`K`$, the form is
-
-```math
-\tag{4}
-\mathbf{K}^{e}_{\mathrm{geo},IK}
-= \int_{B_0^e}
-\left(\operatorname{Grad}N_I^e\right)^{\intercal}
-\mathbf{S}^h\operatorname{Grad}N_K^e\,\mathbf{I}\,\mathrm{d}V .
-```
-
-After quadrature this becomes
-
-```math
-\mathbf{K}^{e}_{\mathrm{geo},IK}
-\approx
-\sum_{q=1}^{n_q}
-\left(\operatorname{Grad}N_I^e\right)^{\intercal}_q
-\mathbf{S}^h_q\left(\operatorname{Grad}N_K^e\right)_q\,
-\mathbf{I}\,\det\mathbf{J}^{e}_q\,w_q .
-```
-
-##### DOF layout and assembly (given).
-
-The local element vector uses a node-interleaved layout,
-
-```math
-\mathbf{d}^{e}=
-\begin{bmatrix}
-(\mathbf{d}^{e}_{1})^{\intercal} & (\mathbf{d}^{e}_{2})^{\intercal} & \cdots &
-(\mathbf{d}^{e}_{n_{\mathrm{en}}})^{\intercal}
-\end{bmatrix}^{\intercal}
-\in\mathbb{R}^{3n_{\mathrm{en}}}.
-```
-
-In the code, local node $`I`$ with global id `ID_I` owns the three global DOFs $`3\,\texttt{ID\_I}`$, $`3\,\texttt{ID\_I}+1`$, and $`3\,\texttt{ID\_I}+2`$. The index list `dofs_i` and the COO arrays `Row`, `Col` are given. The sparse assembler expects the element tangent matrix as a flat value array in column-major order:
-
-```math
-\texttt{Row} = \mathrm{repeat}(\texttt{dofs\_i},n_{\mathrm{dof}}^{e}),\quad
-\texttt{Col} = \mathrm{tile}(\texttt{dofs\_i},n_{\mathrm{dof}}^{e}),\quad
-\texttt{values} = \texttt{K\_e.ravel(order='F')}.
+```text
+build {λ_0 = 0, λ_1, ..., λ_nλ = 1}
+d ← None
+for each load factor λ_j, skipping λ_0:
+    for k = 0, 1, ..., max_iternum:
+        r_S,f , λ_j·f_ext,f ← get_r_f_F_ext_f(domain, λ_j)
+        conv_test ← ‖r_S,f‖ / ‖λ_j·f_ext,f‖
+        if conv_test < tol:
+            break                       # converged; proceed to the next load step
+        elif conv_test is not finite:
+            raise FloatingPointError
+        elif k == max_iternum:
+            raise RuntimeError
+        else:
+            K_T,ff ← get_K_ff(domain)
+            Δd ← linear_spsolve(K_T,ff, −r_S,f)
+            d ← update_u(domain, Δd)
+return d
 ```
 
 ## Tasks
 
-Complete the skeleton in `src/fe_engine/assembler.py`. The DOF mapping, COO index arrays, and function signatures are given.
+Complete the code skeleton in `src/fe_engine/mech.py`; complete the parts marked `# TODO`.
 
-1.  **Strain–displacement matrix $`\mathbf{B}^{e}_{S}`$.** Implement Eq. (1) at every quadrature point and for every local node, using `el_DxN` for $`N^e_{I,A}`$ and `el_F` for $`\mathbf{F}^h`$. Pay attention to the Voigt row ordering $`(11,22,33,12,23,13)`$.
+1.  **Residual and scaled external force (`get_r_f_F_ext_f`).** Assemble the full internal and external force vectors. Apply the boundary conditions and scale the external load by the current load factor $`\lambda_j`$. Then form the free-DOF residual
 
-2.  **Internal force vector.** In `element_F_int`, evaluate $`(\mathbf{B}^{e}_{S})^{\intercal}\{\mathbf{S}^h\}`$ at each quadrature point and integrate according to Eq. (2). Return `dofs_i` and the internal force vector in the same node-interleaved layout.
+    ```math
+    \mathbf{r}_{S,f}
+    = \mathbf{f}_{\mathrm{int},f}
+    - \lambda_j\mathbf{f}_{\mathrm{ext},f} .
+    ```
 
-3.  **Material tangent contribution.** Using $`\mathbf{B}^{e}_{S}`$ and the material tangent `el_D_SE` (the code storage of $`\mathbf{D}_{SE}`$), evaluate $`(\mathbf{B}^{e}_{S})^{\intercal}\mathbf{D}_{SE}\mathbf{B}^{e}_{S}`$ at each quadrature point and integrate according to Eq. (3).
+    Return $`\mathbf{r}_{S,f}`$ and the scaled external force vector $`\lambda_j\mathbf{f}_{\mathrm{ext},f}`$. If the internal force is returned in a sparse format, convert it to a dense one-dimensional array before subtracting.
 
-4.  **Geometric tangent contribution.** Rebuild $`\mathbf{S}^h`$ from `el_PK2`, form $`(\operatorname{Grad}N_I^e)^{\intercal}\mathbf{S}^h \operatorname{Grad}N_K^e`$ for each node pair, multiply by $`\mathbf{I}`$, and integrate according to Eq. (4).
+2.  **Tangent matrix (`get_K_ff`).** Assemble the full tangent matrix $`\mathbf{K}_{T,i}`$ and truncate it to the free DOFs to obtain $`\mathbf{K}_{T,ff}`$. Return $`\mathbf{K}_{T,ff}`$.
 
-5.  **Assemble and flatten $`\mathbf{K}^{e}_{T}`$.** Add $`\mathbf{K}^{e}_{\mathrm{mat}}`$ and $`\mathbf{K}^{e}_{\mathrm{geo}}`$ in the node-interleaved layout. Return `Row`, `Col`, and `K_e.ravel(order='F')`.
+3.  **Newton–Raphson loop (`NewtonRaphson`).** Implement the nested load-stepping and Newton-iteration loops:
 
-6.  **Verification.** Run the `main.py` script to check the symmetry of the global tangent matrix, inspect its eigenvalues, and plot its sparsity pattern.
+    1.  Build $`n_{\lambda}+1`$ load factors on $`[0,1]`$ and initialise $`\mathbf{d}`$.
+
+    2.  Loop over the nonzero load factors.
+
+    3.  At each load level, evaluate $`\mathbf{r}_{S,f}`$, compute $`\mathrm{conv\_test}`$, and apply the exit checks in this order: convergence, non-finite residual norm, maximum iteration count.
+
+    4.  If another Newton step is required, assemble $`\mathbf{K}_{T,ff}`$, solve $`\mathbf{K}_{T,ff}\Delta\mathbf{d}=-\mathbf{r}_{S,f}`$, and update the displacement vector.
+
+    5.  Return the converged displacement vector $`\mathbf{d}`$.
+
+4.  **Run and report.** Run the solver on the provided `domain`. Report the convergence history, i.e. the relative residual norm per Newton iteration, and the maximum nodal displacement magnitude. Then vary $`n_{\lambda}`$, for example $`1,2,5`$, and briefly comment on how the number of load steps affects the Newton iteration counts and robustness.
 
 ---
 ## Requirements

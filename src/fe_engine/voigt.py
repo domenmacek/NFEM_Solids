@@ -4,14 +4,15 @@ Affiliation: RWTH Aachen University / Institute of Applied Mechanics (IFAM)
 Email: domen.macek@ifam.rwth-aachen.de
 
 Created: 2026-05-11
-Last Modified: 2026-05-11
+Last Modified: 2026-07-01
 
 License: MIT
 """
 
 import jax
 import jax.numpy as jnp
-
+import numpy as np
+from numpy.typing import NDArray
 
 # ---------------------------------------------------------------------------
 # Helper: Voigt <-> tensor conversions (JAX-compatible)
@@ -50,6 +51,18 @@ def stress_tensor_to_voigt(S: jax.Array) -> jax.Array:
     
     return jnp.array([S[i, j] for i, j in _VOIGT_IJ])
 
+
+def voigt_to_stress_tensor(voigt: NDArray[np.float64]) -> NDArray[np.float64]:
+    """
+    Convert 6-component Voigt stress vector to full 3x3 symmetric stress tensor.
+    Voigt order: [s11, s22, s33, s12, s23, s13]
+    """
+    s11, s22, s33, s12, s23, s13 = voigt
+    return np.array([
+        [s11, s12, s13],
+        [s12, s22, s23],
+        [s13, s23, s33]
+    ])
 
 def tensor4_to_voigt(C4: jax.Array) -> jax.Array:
 

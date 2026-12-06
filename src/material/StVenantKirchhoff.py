@@ -52,13 +52,24 @@ def StVenantKirchhoff(E_p: NDArray[float64], mat_par: dict[str, float]) -> tuple
     lam: float = E * nu / ((1 + nu) * (1 - 2 * nu))
     mu: float = E / (2.0 * (1 + nu))
 
-    # second Piola-Kirchhoff stress tensor
-    PK2: NDArray[float64] = lam * trace(voigt_to_strain_tensor(E_p)) * eye(3) + 2 * mu * voigt_to_strain_tensor(E_p)
-
-    # full (fourth-order) consistent material tangent operator
-    C_SE: NDArray[float64] = lam * einsum('IJ,KL->IJKL', eye(3), eye(3)) + 2 * mu * 1/2 * (einsum('IK,JL->IJKL', eye(3), eye(3)) + einsum('IL,JK->IJKL', eye(3), eye(3)))
 
     # exploit minor symmetries and convert to Voigt notation
-    D_SE: NDArray[float64] = tensor4_to_voigt(C_SE)
+    D_SE = zeros((6,6), dtype=float64, order='F')
+    
+    D_SE[0,0] = lam + 2.*mu
+    D_SE[0,1] = lam
+    D_SE[0,2] = lam
+    D_SE[1,0] = lam
+    D_SE[1,1] = lam + 2.*mu
+    D_SE[1,2] = lam
+    D_SE[2,0] = lam
+    D_SE[2,1] = lam
+    D_SE[2,2] = lam + 2.*mu
+    D_SE[3,3] = mu
+    D_SE[4,4] = mu
+    D_SE[5,5] = mu
+        
+    # second Piola-Kirchhoff stress tensor
+    PK2_p: NDArray[float64] = D_SE @ E_p
 
-    return D_SE, stress_tensor_to_voigt(PK2)
+    return D_SE, PK2_p

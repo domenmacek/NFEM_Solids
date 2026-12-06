@@ -9,6 +9,8 @@ Last Modified: 2026-05-23
 License: MIT
 """
 
+from src.utils.timer import Timer
+
 
 class Domain:
 
@@ -40,7 +42,7 @@ class Domain:
         self.node_u = {} # solution in nodes
         self.U = None
 
-        self.timer = None
+        self.timer = Timer()
         self.cores = 4
 
         return
