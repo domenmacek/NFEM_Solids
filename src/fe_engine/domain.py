@@ -42,6 +42,9 @@ class Domain:
         self.node_u = {} # solution in nodes
         self.U = None
 
+        self.stretch_lam = None
+        self.stress_lam = None
+
         self.timer = Timer()
         self.cores = 4
 

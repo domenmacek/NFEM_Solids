@@ -16,7 +16,7 @@ import src.fe_engine.mech as mech
 from src.fe_engine.domain import Domain
 
 from src.material.StVenantKirchhoff import StVenantKirchhoff
-from src.material.NeoHooke import NeoHooke #, NeoHooke_AD
+from src.material.NeoHooke import NeoHooke, NeoHooke_AD
 
 from src.utils.BCs import get_BCs, get_force
 from src.utils.mesh import create_mesh_3D#, import_gmsh_volume_mesh, read_mesh
@@ -33,12 +33,12 @@ structure: str = 'solid_beam'
 # mesh
 mesh_config: dict = {
     'solid_beam': {
-        'a': 10.,  # length
+        'a': 100.,  # length
         'b': 10.,   # width
         'c': 10.,   # height
-        'n_a': 1,  # number of elements in x-direction
-        'n_b': 1,   # number of elements in y-direction
-        'n_c': 1,   # number of elements in z-direction
+        'n_a': 20,  # number of elements in x-direction
+        'n_b': 3,   # number of elements in y-direction
+        'n_c': 3,   # number of elements in z-direction
     },
     'show': True,  # plot mesh: yes / no
 }
@@ -61,7 +61,7 @@ region_Dirichlet = [0-tol, 0+tol, 0-tol, mesh_config[structure]['b']+tol, 0-tol,
 
 solver_config = {
     'max_iternum': 30, # number of maximal newton iterations
-    'n_lam': 1,
+    'n_lam': 5,
 }
 
 # quantities to plot

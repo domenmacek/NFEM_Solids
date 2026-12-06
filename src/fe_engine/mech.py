@@ -4,7 +4,7 @@ Affiliation: RWTH Aachen University / Institute of Applied Mechanics (IFAM)
 Email: domen.macek@ifam.rwth-aachen.de
 
 Created: 2025-06-01
-Last Modified: 2026-07-01
+Last Modified: 2026-07-15
 
 License: MIT
 """
@@ -22,6 +22,8 @@ from src.utils.tools import start_time, end_time
 from src.fe_engine.assembler import assemble_K_T, assemble_F_int_F_ext
 from src.fe_engine.linear_solver import linear_spsolve
 
+from src.fe_engine.kinematics import x_stretch_from_E
+from src.fe_engine.kinetics import cauchy_stress_x
 
 def solve_problem( domain, solver_config ):
     
@@ -56,6 +58,9 @@ def NewtonRaphson(domain, max_iternum: int, n_lam: int, tol: float = 1e-6):
 
     u = None
 
+    stretch_lam = np.zeros(n_lam)
+    stress_lam = np.zeros(n_lam)
+    
     for _m, lam in enumerate(lam_fact[1:]):
         for n in range(max_iternum + 1):
             print('iteration:        ', n + 1)
@@ -87,6 +92,13 @@ def NewtonRaphson(domain, max_iternum: int, n_lam: int, tol: float = 1e-6):
                 
                 u = update_u(domain, du)
 
+        stretch_lam[_m] = x_stretch_from_E(domain.el_E[0][:,2]) # 2 is the max eigenval
+        #stress_lam[_m] = cauchy_stress_x(domain.el_PK2[0][:,2],domain.el_E[0][:,2])
+        stress_lam[_m] = domain.el_PK2[0][0,2]
+
+    domain.stretch_lam = stretch_lam
+    domain.stress_lam = stress_lam
+    
     return u
 
 

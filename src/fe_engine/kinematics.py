@@ -65,3 +65,66 @@ def element_kinematics(
 
     return F_e, E_e
 
+
+
+def principal_stretches(E):
+    """
+    Compute principal stretches from Green-Lagrange strain.
+
+    Parameters
+    ----------
+    E : array_like, shape (6,)
+        Green-Lagrange strain in Voigt notation:
+        [E11, E22, E33, E12, E23, E13]
+        (tensorial shear strains)
+
+    Returns
+    -------
+    lambdas : ndarray, shape (3,)
+        Principal stretches (sorted ascending).
+    """
+
+    E11, E22, E33, E12, E23, E13 = E
+
+    E_tensor = np.array([
+        [E11, E12, E13],
+        [E12, E22, E23],
+        [E13, E23, E33]
+    ])
+
+    C = np.eye(3) + 2.0 * E_tensor
+
+    eigvals = np.linalg.eigvalsh(C)
+
+    # Avoid tiny negative values due to roundoff
+    eigvals = np.maximum(eigvals, 0.0)
+    
+    return np.sqrt(eigvals)
+
+
+def x_stretch_from_E(E):
+    """
+    Compute stretch in the original x-direction from Green-Lagrange strain.
+
+    Parameters
+    ----------
+    E : array_like, shape (6,)
+        Green-Lagrange strain in Voigt notation:
+        [E11, E22, E33, E12, E23, E13]
+
+    Returns
+    -------
+    lambda_x : float
+        Stretch in x-direction.
+        >1 : tension
+        <1 : compression
+    """
+
+    E11 = E[0]
+
+    C11 = 1.0 + 2.0 * E11
+
+    if C11 <= 0:
+        raise ValueError("Invalid deformation: C11 <= 0")
+
+    return np.sqrt(C11)

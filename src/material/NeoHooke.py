@@ -7,28 +7,6 @@ Created: 2026-04-29
 Last Modified: 2026-07-08
 
 License: MIT
-
-
-Programming Exercise: Neo-Hooke Material Model
-================================================
-
-In this exercise you will implement a (compressible and decoupled) Neo-Hooke
-hyperelastic material model for 3D in two different ways:
-
-    Part 1: Analytically, using the closed-form expressions for the second
-            Piola-Kirchhoff stress tensor and the consistent material tangent.
-
-    Part 2: Via automatic differentiation (JAX), where you only implement the
-            strain energy density ψ and obtain stress and tangent by
-            differentiation.
-
-References:
-    Nonlinear Solid Mechanics (A Continuum Approach for Engineering)
-        - G. A. Holzapfel (ISBN: 978-0-471-82319-3)
-    Hyperelastic models for rubber-like materials: consistent tangent
-    operators and suitability for Treloar's data
-        - P. Steinmann (DOI 10.1007/s00419-012-0610-z)
-
 """
 
 import jax
@@ -48,7 +26,7 @@ from src.fe_engine.voigt import stress_tensor_to_voigt, voigt_to_strain_tensor, 
 
 
 ##########################################################################################
-# Part 1: analytical implementation
+# analytical
 ##########################################################################################
 
 
@@ -56,6 +34,9 @@ def NeoHooke(E_p: NDArray[float64], mat_par: dict[str, float]) -> tuple[NDArray[
 
     """
     (Compressible and decoupled) Neo-Hooke material model for 3D
+
+    references: Nonlinear Solid Mechanics (A Continuum Approach for Engineering)                                               - G. A. Holzapfel (ISBN: 978-0-471-82319-3)
+                Hyperelastic models for rubber-like materials: consistent tangent operators and suitability for Treloar’s data - P. Steinmann    (DOI 10.1007/s00419-012-0610-z)
 
     Helmholtz free energy:
         ψ(C) = ψ_vol(J) + ψ_iso(C_bar)
@@ -104,88 +85,58 @@ def NeoHooke(E_p: NDArray[float64], mat_par: dict[str, float]) -> tuple[NDArray[
     C_SE               consistent material tangent operator                                                         (6.162)
 
     D_SE               Voigt-type representation of C_SE                                                            (NFEM script chapter 4.2)
-
-    Parameters
-    ----------
-    E_p      : (6,) Voigt Green-Lagrange strain, engineering shear convention
-    mat_par  : dict with keys 'E' (Young's modulus) and 'nu' (Poisson's ratio)
-
-    Returns
-    -------
-    D_SE     : (6,6) Voigt material tangent
-    PK2_v    : (6,)  Voigt second Piola-Kirchhoff stress
     """
 
-    # TODO: set the parameter ξ (use ξ = -2)
+    # parameter ξ
+    xi: float = -2
 
-    # TODO: compute the bulk modulus K and the shear modulus μ
-    #       from Young's modulus E and Poisson's ratio ν
-    
-    # TODO: compute the right Cauchy-Green stretch tensor C from the Voigt
-    #       Green-Lagrange strains E_p (hint: C = 2E + I, use
-    #       voigt_to_strain_tensor to convert E_p to tensor form),
-    #       its inverse C_inv, and the determinant of the deformation
-    #       gradient J (hint: J = sqrt(det(C)))
+    # compute bulk and shear modulus from E and ν
+    K: float = mat_par['E'] / (3 - 6 * mat_par['nu'])
+    mu: float = mat_par['E'] / (2 + 2 * mat_par['nu'])
 
-    # -------------------- volumetric part --------------------
+    # compute right Cauchy-Green stretch tensor, its inverse and determinant of F
+    C: NDArray[float64] = 2 * voigt_to_strain_tensor(E_p) + eye(3)
+    C_inv: NDArray[float64] = inv(C)
+    J: float64 = sqrt(det(C))
 
-    # TODO: compute the hydrostatic pressure p = dψ_vol/dJ            
-    #       and its derivative dpdJ = dp/dJ
-    #       (hint: p = K/ξ * (1/J - J^{-ξ-1}))
+    # volumetric part
+    p: float64 = K/xi * (1/J - J**(-xi-1))
+    dpdJ: float64 = K/xi * ((xi+1) * J**(-xi-2) - J**(-2))
+    p_bar: float64 = p + J * dpdJ
 
-    # TODO: compute the scalar function p_bar = p + J * dp/dJ        
+    PK2_vol: NDArray[float64] = J * p * C_inv
+    C_SE_vol: NDArray[float64] = J * p_bar * einsum('AB,CD->ABCD', C_inv, C_inv) - 2 * J * p * 1/2 * (einsum('AC,BD->ABCD', C_inv, C_inv) + einsum('AD,BC->ABCD', C_inv, C_inv))
 
-    # TODO: compute the volumetric stress contribution
-    #       PK2_vol = J * p * C⁻¹                                     
+    # isochoric part
+    I4: NDArray[float64] = einsum('ik,jl->ijkl', eye(3), eye(3))
 
-    # TODO: compute the volumetric part of the elasticity tensor      
-    #       C_SE_vol = J * p_bar * (C⁻¹ ⊗ C⁻¹) - 2 * J * p * (C⁻¹ ⊙ C⁻¹)
-    #       where (C⁻¹ ⊙ C⁻¹)_ABCD = 1/2 * (C⁻¹_AC C⁻¹_BD + C⁻¹_AD C⁻¹_BC)
-    #       (hint: use einsum for the tensor products)
+    P: NDArray[float64] = I4 - 1/3 * einsum('IJ,KL->IJKL', C_inv, C)
+    P_T: NDArray[float64] = I4 - 1/3 * einsum('IJ,KL->IJKL', C, C_inv)
+    P_tilde: NDArray[float64] = 1/2 * (einsum('AC,BD->ABCD', C_inv, C_inv) + einsum('AD,BC->ABCD', C_inv, C_inv)) - 1/3 * einsum('AB,CD->ABCD', C_inv, C_inv)
 
-    # -------------------- isochoric part --------------------
+    PK2_bar: NDArray[float64] = mu * eye(3)
+    PK2_iso: NDArray[float64] = J**(-2/3) * einsum('IJKL,KL->IJ', P, PK2_bar, optimize=True)
 
-    # TODO: build the fourth-order identity tensor I4                 
-    #       (I4)_ijkl = δ_ik δ_jl
+    C_SE_bar: NDArray[float64] = zeros((3, 3, 3, 3), dtype=float64)
+    C_SE_iso: NDArray[float64] = - 2/3 * einsum('IJ,KL->IJKL', PK2_iso, C_inv) \
+                                 + einsum('ABCD,CDKL->ABKL', P, einsum('EFIJ,IJKL->EFKL', C_SE_bar, P_T, optimize=True), optimize=True) \
+                                 - 2/3 * einsum('IJ,KL->IJKL', C_inv, PK2_iso) \
+                                 + 2/3 * J**(-2/3) * einsum('IJ,IJ->', PK2_bar, C) * P_tilde
 
-    # TODO: build the fourth-order deviatoric projection tensor
-    #       P   = I4 - 1/3 * C⁻¹ ⊗ C                                  
-    #       its transpose
-    #       P_T = I4 - 1/3 * C ⊗ C⁻¹                                  
-    #       and the modified projection tensor                        
-    #       P_tilde = (C⁻¹ ⊙ C⁻¹) - 1/3 * C⁻¹ ⊗ C⁻¹
+    # second Piola-Kirchhoff stress tensor
+    PK2: NDArray[float64] = PK2_vol + PK2_iso
 
-    # TODO: compute the fictitious second Piola-Kirchhoff stress
-    #       PK2_bar = μ * I                                           
-    #       and from it the isochoric stress contribution
-    #       PK2_iso = J^{-2/3} * P : PK2_bar                          
+    # full (fourth-order) consistent material tangent operator
+    C_SE: NDArray[float64] = C_SE_vol + C_SE_iso
 
-    # TODO: define the fictitious elasticity tensor C_SE_bar          
-    #       (for this Neo-Hooke model it is the fourth-order ZERO tensor)
+    # exploit minor symmetries and convert to Voigt notation
+    D_SE: NDArray[float64] = tensor4_to_voigt(C_SE)
 
-    # TODO: compute the isochoric part of the elasticity tensor        
-    #       C_SE_iso = - 2/3 * (PK2_iso ⊗ C⁻¹)
-    #                  + P : C_SE_bar : P_T
-    #                  - 2/3 * (C⁻¹ ⊗ PK2_iso)
-    #                  + 2/3 * J^{-2/3} * (PK2_bar : C) * P_tilde
-
-    # -------------------- assemble --------------------
-
-    # TODO: assemble the second Piola-Kirchhoff stress tensor
-    #       PK2 = PK2_vol + PK2_iso                                   (6.88)
-
-    # TODO: assemble the full (fourth-order) consistent material tangent
-    #       C_SE = C_SE_vol + C_SE_iso                                (6.162)
-
-    # TODO: exploit the minor symmetries and convert C_SE to Voigt notation
-    #       D_SE using tensor4_to_voigt, convert PK2 to Voigt notation
-    #       using stress_tensor_to_voigt, and return (D_SE, PK2_voigt)
-
-    raise NotImplementedError("Implement the analytical Neo-Hooke model")
+    return D_SE, stress_tensor_to_voigt(PK2)
 
 
 ##########################################################################################
-# Part 2: automatic differentiation
+# automatic differentiation
 ##########################################################################################
 
 # ---------------------------------------------------------------------------
@@ -202,22 +153,17 @@ def psi_NeoHooke(E_p: jax.Array, K: float, mu: float, xi: float = -2.0) -> jax.A
         ψ_vol = K/ξ² * (J^{-ξ} + ξ ln J - 1)
         ψ_iso = μ/2 * (tr(C_bar) - 3)
     """
+    C = voigt_strain_to_C(E_p)
+    J = jnp.sqrt(jnp.linalg.det(C))
 
-    # TODO: compute the right Cauchy-Green tensor C from the Voigt strains
-    #       (hint: use voigt_strain_to_C) and J = sqrt(det(C))
-    #       (use jnp functions so JAX can differentiate through them!)
+    # --- volumetric part ---
+    psi_vol = K / xi**2 * (J**(-xi) + xi * jnp.log(J) - 1.0)
 
-    # TODO: compute the volumetric part
-    #       ψ_vol = K/ξ² * (J^{-ξ} + ξ * ln(J) - 1)
+    # --- isochoric part ---
+    C_bar = J**(-2.0/3.0) * C          # unimodular right Cauchy-Green tensor
+    psi_iso = mu / 2.0 * (jnp.trace(C_bar) - 3.0)
 
-    # TODO: compute the unimodular right Cauchy-Green tensor
-    #       C_bar = J^{-2/3} * C
-    #       and the isochoric part
-    #       ψ_iso = μ/2 * (tr(C_bar) - 3)
-
-    # TODO: return ψ = ψ_vol + ψ_iso (a scalar jax.Array)
-
-    raise NotImplementedError("Implement the Neo-Hooke strain energy density")
+    return psi_vol + psi_iso
 
 
 # ---------------------------------------------------------------------------
@@ -245,28 +191,27 @@ def NeoHooke_ad(E_p: jax.Array, mat_par: dict):
     D_SE     : (6,6) Voigt material tangent
     PK2_v    : (6,)  Voigt second Piola-Kirchhoff stress
     """
+    
+    E_mod: float64 = mat_par['E']
+    nu:    float64 = mat_par['nu']
+    K:     float64 = E_mod / (3.0 * (1.0 - 2.0 * nu))
+    mu:    float64 = E_mod / (2.0 * (1.0 + nu))
 
-    # TODO: extract Young's modulus E and Poisson's ratio ν from mat_par and
-    #       compute the bulk modulus K and shear modulus μ (same formulas as
-    #       in Part 1)
+    # Bind material constants so psi is a function of E_p only
+    psi = partial(psi_NeoHooke, K=K, mu=mu)
 
-    # TODO: bind the material constants K and μ to psi_NeoHooke so that ψ
-    #       becomes a function of E_p only
-    #       (hint: use functools.partial)
+    # --- PK2 stress: first derivative of ψ w.r.t. E_p ---
+    # ∂ψ/∂E_p[α] gives PK2 directly in Voigt form (the ×2 from C=2E+I is
+    # already captured by the chain rule through voigt_strain_to_C)
+    grad_psi  = grad(psi)          # (6,) → scalar  ⟹  grad returns (6,)
+    PK2_voigt = grad_psi(E_p)
 
-    # TODO: compute the PK2 stress in Voigt form as the FIRST derivative of ψ
-    #       w.r.t. E_p
-    #       (hint: use jax.grad — for a scalar function of a (6,) array it
-    #       returns a (6,) array)
+    # --- Tangent: second derivative of ψ w.r.t. E_p ---
+    hess_psi = hessian(psi)        # (6,) → scalar  ⟹  hessian returns (6,6)
+    D_SE     = hess_psi(E_p)
 
-    # TODO: compute the material tangent D_SE as the SECOND derivative of ψ
-    #       w.r.t. E_p
-    #       (hint: use jax.hessian — it returns a (6,6) array)
-
-    # TODO: return (D_SE, PK2_voigt)
-
-    raise NotImplementedError("Implement the AD-based Neo-Hooke model")
+    return D_SE, PK2_voigt
 
 
-# TODO: create a JIT-compiled version of NeoHooke_ad called NeoHooke_AD
-#       (hint: use jax.jit)
+NeoHooke_AD = jax.jit(NeoHooke_ad)
+
