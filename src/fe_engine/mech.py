@@ -50,82 +50,76 @@ def solve_problem( domain, solver_config ):
     return U
 
 
-"""
-EXERCISE 5: Newton-Raphson solver with incremental load stepping
-================================================================
- 
-You are given a nonlinear finite-element problem. The goal is to solve
-    r(u) = F_int(u) - lam * F_ext = 0
-for the free (unconstrained) degrees of freedom, using Newton-Raphson
-iterations wrapped in an outer load-stepping loop.
- 
-Helper functions you may assume already exist (do NOT implement these):
-    assemble_F_int_F_ext(domain)      -> (F_int_i, F_ext_i)   full internal/external force vectors
-    truncate_F_int_F_ext(domain, ...) -> (F_int_f, F_ext_f)   apply BCs / condensation -> free DOFs
-    assemble_K_T(domain)              -> K_T_i                 full tangent stiffness matrix
-    truncate_K_T(domain, K_T_i)       -> K_ff                  tangent stiffness on free DOFs
-    linear_spsolve(A, b)             -> x                     sparse linear solve of A x = b
-    update_u(domain, du)             -> u                     apply increment du and return updated u
-    domain.timer.section('label')    -> context manager       (optional) for timing a code block
- 
-Fill in every TODO below.
-"""
- 
-import numpy as np
- 
- 
 def NewtonRaphson(domain, max_iternum: int, n_lam: int, tol: float = 1e-6):
-    # TODO: Build the load-factor schedule.
-    #   Create an array of n_lam + 1 values evenly spaced from 0.0 to 1.0
-    #   (include both endpoints). Index 0 is the unloaded state.
- 
-    # TODO: Initialise the solution vector u (there is no solution yet).
- 
-    # TODO: Outer loop over the load factors, SKIPPING the first entry (0.0).
-    #       For each load factor `lam`:
- 
-        # TODO: Inner Newton-Raphson loop, for n = 0 ... max_iternum:
- 
-            # TODO: Print the current iteration number (n + 1).
- 
-            # TODO: Compute the residual r_f and external force F_ext_f at this
- 
-            # TODO: Compute the convergence measure:
- 
-            # TODO: Decide what to do based on conv_test:
- 
-    # TODO: Return the final solution vector u.
-    ...
- 
- 
- 
-def get_r_f_F_ext_f(domain, lam: np.float64):
-    # TODO: Assemble the full internal and external force vectors:
-    #    
- 
-    # TODO: Apply boundary conditions / condensation to obtain the free-DOF
-    #       vectors. Scale the external force by the load factor `lam`:
-    #       
- 
-    # TODO: Compute the residual on the free DOFs:
-    
-    # TODO: Return r_f and F_ext_f.
-    ...
- 
- 
-def get_K_ff(domain):
-    # TODO: Assemble the full tangent stiffness matrix:
-    #       
- 
-    # TODO: Apply boundary conditions / condensation to get the stiffness on
-    #       the free DOFs: K_ff
- 
-    # TODO: Return K_ff.
-    ...
 
+    lam_fact = np.linspace(0.0, 1.0, n_lam + 1, endpoint=True)
+
+    u = None
+
+    for _m, lam in enumerate(lam_fact[1:]):
+        for n in range(max_iternum + 1):
+            print('iteration:        ', n + 1)
+            
+            r_f, F_ext_f = get_r_f_F_ext_f(domain, lam)
+            
+            conv_test: np.float64 = np.linalg.norm(r_f) / np.linalg.norm(F_ext_f)
+            
+            print('convergence test: ', conv_test)
+
+            if conv_test < tol:
+                print('Desired tolerance achieved!')
+                print(f'max ‖u‖:           {np.max(np.linalg.norm(u.reshape(-1, 3), axis=1)):.2f} mm')
+                break
+
+            elif not np.isfinite(conv_test):
+                raise FloatingPointError('NewtonRaphson solver: conv_test is NaN')
+
+            elif n == max_iternum:
+                raise RuntimeError('NewtonRaphson solver: NO CONVERGENCE!!')
+
+            else:
+
+                K_ff = get_K_ff(domain)
+                
+                du = linear_spsolve(K_ff, -r_f)
+                print('‖du‖:             ', np.linalg.norm(du))
+                print(f"\n")
+                
+                u = update_u(domain, du)
+
+    return u
 
 
 ####################################################################################
+
+
+def get_r_f_F_ext_f(domain, lam: np.float64):
+    with domain.timer.section('assemble F_int, F_ext'):
+        F_int_i, F_ext_i = assemble_F_int_F_ext(domain)
+
+    # truncate: apply boundary conditions, condensation. etc.
+    with domain.timer.section('apply BCs F_int, F_ext'):
+        F_int_f, F_ext_f = truncate_F_int_F_ext(domain, F_int_i, lam * F_ext_i)
+
+    # compute r
+    with domain.timer.section('compute residual vector'):
+        r_f = F_int_f.toarray().reshape(-1) - F_ext_f
+
+    return r_f, F_ext_f
+
+
+def get_K_ff(domain):
+
+    with domain.timer.section('assemble stiffness'):
+        K_T_i = assemble_K_T(domain)
+        
+    # truncate: apply boundary conditions, condensation. etc.
+    with domain.timer.section('apply BCs stiffness'):
+        K_ff = truncate_K_T(domain, K_T_i)
+
+    return K_ff
+
+
 def update_u(domain, du: NDArray[np.float64]):
     """
     du:     increment solution vector of the system with boundary

@@ -4,7 +4,7 @@ Affiliation: RWTH Aachen University / Institute of Applied Mechanics (IFAM)
 Email: domen.macek@ifam.rwth-aachen.de
 
 Created: 2025-06-01
-Last Modified: 2026-07-01
+Last Modified: 2026-07-08
 
 License: MIT
 """
@@ -16,6 +16,7 @@ import src.fe_engine.mech as mech
 from src.fe_engine.domain import Domain
 
 from src.material.StVenantKirchhoff import StVenantKirchhoff
+from src.material.NeoHooke import NeoHooke #, NeoHooke_AD
 
 from src.utils.BCs import get_BCs, get_force
 from src.utils.mesh import create_mesh_3D#, import_gmsh_volume_mesh, read_mesh
@@ -32,24 +33,24 @@ structure: str = 'solid_beam'
 # mesh
 mesh_config: dict = {
     'solid_beam': {
-        'a': 100.,  # length
+        'a': 10.,  # length
         'b': 10.,   # width
         'c': 10.,   # height
-        'n_a': 20,  # number of elements in x-direction
-        'n_b': 3,   # number of elements in y-direction
-        'n_c': 3,   # number of elements in z-direction
+        'n_a': 1,  # number of elements in x-direction
+        'n_b': 1,   # number of elements in y-direction
+        'n_c': 1,   # number of elements in z-direction
     },
     'show': True,  # plot mesh: yes / no
 }
 
 # material
-mat_par: dict = {'E': 210e3, 'nu': 0.3}  # in MPa (= N/mm²)
-mat: Callable = StVenantKirchhoff
+mat_par: dict = {'E': 5, 'nu': 0.45}  # in MPa (= N/mm²)
+mat: Callable = NeoHooke # NeoHooke, NeoHooke_AD, StVenantKirchhoff
 
 # BCs
 # Define the region [x_min, x_max, y_min, y_max, z_min, z_max]
 tol: float = 1.e-6  # tolerance for setting BCs
-q = 8e3
+q = 1.2
 f_direction = np.array([0,0,-1])
 region_Neumann = [
     mesh_config[structure]['a']-tol, mesh_config[structure]['a']+tol,
@@ -69,7 +70,7 @@ quantities = ['disp', 'stress'] #'stress'
 ######################################################
 plt_conf['show_edges'] = True
 plt_conf['result_name'] = 'beam'
-plt_conf['out_dir'] = './outputs/ex5/'
+plt_conf['out_dir'] = './outputs/ex6/'
 plt_conf['show'] = True
 plt_conf['save'] = False # False
 plt_conf['views'] = ['xz'] # None, 'xy', 'yx',['xy', ]
@@ -147,6 +148,3 @@ if __name__ == '__main__':
 
     domain.timer.report(total_wall=end_real - start_real, total_cpu=end_cpu - start_cpu)
 
-    # print()
-    # print(f'Elapsed time (real):    {(end_real - start_real):.2f} s')
-    # print(f'Elapsed time (CPU):     {(end_cpu - start_cpu):.2f} s')
