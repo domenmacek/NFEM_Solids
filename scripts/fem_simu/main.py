@@ -4,7 +4,7 @@ Affiliation: RWTH Aachen University / Institute of Applied Mechanics (IFAM)
 Email: domen.macek@ifam.rwth-aachen.de
 
 Created: 2025-06-01
-Last Modified: 2026-06-09
+Last Modified: 2026-06-16
 
 License: MIT
 """
@@ -14,6 +14,8 @@ import numpy as np
 
 from src.fe_engine.domain import Domain
 from src.fe_engine.mech import solve_problem
+
+from src.material.StVenantKirchhoff import StVenantKirchhoff
 
 from src.utils.BCs import get_BCs, get_force
 from src.utils.mesh import create_mesh_3D, read_mesh
@@ -39,6 +41,10 @@ mesh_config: dict = {
     },
     'show': True,  # plot mesh: yes / no
 }
+
+# material
+mat_par: dict = {'E': 210e3, 'nu': 0.3}  # in MPa (= N/mm²)
+mat: Callable = StVenantKirchhoff
 
 # quantities to plot
 quantities = ['disp', ]
@@ -83,8 +89,12 @@ def run( ):
     print('number of dofs:      ', nodes_xyz.shape[0] * nodes_xyz.shape[1])
     print()
 
+    #### prescribe the material -----------------------------------------------------
+    domain.mat = mat # material model
+    domain.mat_par = mat_par # material parameters
+    
 
-    # prescribe the displacements
+    #### prescribe the displacements -----------------------------------
     ux = 0.1
     uy = uz = 0.03
     domain.U = 100*np.array([
@@ -105,8 +115,8 @@ def run( ):
     solve_problem(domain)
     np.set_printoptions(linewidth=200)
     gp = 2 # Gauss point ID
-    print(f"deformation gradient:\n {domain.el_F[0][:,:,gp]}")
-    print(f"Green-Lagrange strain tensor:\n {domain.el_E[0][:,gp]}")
+    print(f"2. PK stress tensor:\n {domain.el_PK2[0][:,gp]}")
+    print(f"Material tangent:\n {domain.el_D_SE[0][:,:,gp]}")
 
     ### Plot the results ---------------------------------------------
     plot_results(quantities, domain, cells_arr, plt_conf)

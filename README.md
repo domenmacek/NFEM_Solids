@@ -2,80 +2,111 @@
 
 This repository contains the teaching code for **NFEM for Solids**, a module at RWTH Aachen University created by Tim Brepols. Over seven exercises, you build a nonlinear finite element code for solid mechanics in Python, step by step: from a single 8-node hexahedral element to complete Newton–Raphson simulations that compare hyperelastic material models.
 
-> **Self-study branch: exercise 2 of 7.** Each exercise starts from the solution of the previous one.
+> **Self-study branch: exercise 3 of 7.** Each exercise starts from the solution of the previous one.
 >
-> - Previous: `git checkout exercise-1`
-> - Next: `git checkout exercise-3` (contains the solution of this exercise)
+> - Previous: `git checkout exercise-2`
+> - Next: `git checkout exercise-4` (contains the solution of this exercise)
 
-# Exercise 2: Kinematics
+# Exercise 3: Kinetics & St. Venant–Kirchhoff material model
 
 ## Objective
 
-In a finite-strain finite element formulation, the kinematic quantities are computed from the nodal motion of each element. Starting from the reference coordinates $`\mathbf{X}_I^e`$ and the nodal displacements $`\mathbf{d}_I^e`$, the current nodal coordinates $`\mathbf{x}_I^e`$ are formed and used to evaluate the deformation gradient $`\mathbf{F}^h`$ at the quadrature points. From this, the Green–Lagrange strain $`\mathbf{E}^h`$ provides a frame-indifferent measure of local deformation.
+In the previous exercise, the element kinematics was implemented: the deformation gradient $`\mathbf{F}^h`$ and the Green–Lagrange strain $`\mathbf{E}^h`$ were computed at each quadrature point. This exercise continues with the material response in the reference configuration. In the $`\mathbf{S},\mathbf{E}`$ formulation used in the lecture notes, a hyperelastic material is defined by a free-energy density $`\psi(\mathbf{E})`$. Differentiating this energy with respect to $`\mathbf{E}`$ gives the second Piola–Kirchhoff stress $`\mathbf{S}^h`$, and differentiating once more gives the consistent material tangent $`\mathbb{C}_{SE}`$, represented in Voigt notation by $`\mathbf{D}_{SE}`$.
 
-The goal of this exercise is to implement these kinematic quantities in Python code and verify them using homogeneous deformations with known analytical results.
+We use the St. Venant–Kirchhoff material model. Its Helmholtz free-energy density is quadratic in the Green–Lagrange strain,
+
+```math
+\psi(\mathbf{E})
+= \frac{\lambda}{2}\,\big(\operatorname{tr}\mathbf{E}\big)^2
++ \mu\,\operatorname{tr}\!\big(\mathbf{E}^2\big),
+\tag{Holzapfel, Eq. 6.151}
+```
+
+where $`\lambda`$ and $`\mu`$ are the Lamé constants. The goal is to implement this material law in the Python code, evaluate it at all quadrature points of an element, and verify the result with simple strain states.
 
 ## Notation and Setting
 
-Consider a single element $`B_0^e`$ with $`n_{\mathrm{en}}`$ nodes. Following the notation of the lecture notes, local element nodes are indexed by $`I`$. Let $`\mathbf{X}_I^e \in \mathbb{R}^3`$ be the reference (material) coordinates of local node $`I`$ and let $`\mathbf{d}_I^e \in \mathbb{R}^3`$ be its nodal displacement vector, so the current (spatial) coordinates are
+At a quadrature point, let $`\mathbf{E}^h\in\mathbb{R}^{3\times 3}`$ denote the symmetric Green–Lagrange strain tensor and let $`\mathbf{I}`$ be the second-order identity. The stress and material tangent are obtained by differentiating the free energy:
 
 ```math
-\mathbf{x}_I^e \;=\; \mathbf{X}_I^e + \mathbf{d}_I^e .
-```
-
-The geometry is interpolated isoparametrically with shape functions $`N_I^e(\boldsymbol{\xi})`$. At a quadrature point $`q`$ the gradients of the shape functions with respect to the *physical coordinates of the reference configuration*, i.e. the material coordinates $`\mathbf{X}`$, are
-
-```math
-\operatorname{Grad} N_I^e
-=
-\begin{bmatrix}
-N^e_{I,1} & N^e_{I,2} & N^e_{I,3}
-\end{bmatrix}^{\intercal},
+\mathbf{S}^h = \frac{\partial \psi}{\partial \mathbf{E}}(\mathbf{E}^h),
 \qquad
-N^e_{I,A} = \frac{\partial N_I^e}{\partial X_A},
-\quad A=1,2,3 .
+\mathbb{C}_{SE} = \frac{\partial \mathbf{S}}{\partial \mathbf{E}}
+= \frac{\partial^2 \psi}{\partial \mathbf{E}^2} .
 ```
 
-In the code skeleton these values are stored as `DxN[q, I, A]` $`= N^e_{I,A}|_{\boldsymbol{\xi}_q}`$. Displacement degrees of freedom are stored with three DOFs per node in a global vector $`\mathbf{d}`$, so local node $`I`$ owns the corresponding three entries in the element vector $`\mathbf{d}^e`$.
+For the St. Venant–Kirchhoff model this gives
+
+```math
+\mathbf{S}^h
+= \lambda\,\operatorname{tr}(\mathbf{E}^h)\,\mathbf{I}+2\mu\,\mathbf{E}^h,
+\qquad
+(\mathbb{C}_{SE})_{IJKL}
+= \lambda\,\delta_{IJ}\delta_{KL}
++\mu\big(\delta_{IK}\delta_{JL}+\delta_{IL}\delta_{JK}\big).
+```
+
+We use the Voigt convention from the lecture notes. The strain vector contains engineering shear components, while the stress vector contains the tensor shear components:
+
+```math
+\{\mathbf{E}^h\}
+= \big[\,E^h_{11},\;E^h_{22},\;E^h_{33},\;2E^h_{12},\;2E^h_{23},\;2E^h_{13}\,\big]^{\intercal},
+\qquad
+\{\mathbf{S}^h\}
+= \big[\,S^h_{11},\;S^h_{22},\;S^h_{33},\;S^h_{12},\;S^h_{23},\;S^h_{13}\,\big]^{\intercal}.
+```
+
+In the code, these are stored as the vectors `E` and `PK2`. The Voigt representation of the tangent is denoted by $`\mathbf{D}_{SE}`$ in the lecture notes and stored in the code variable `D_SE`. It is defined by
+
+```math
+\{\mathbf{S}^h\} = \mathbf{D}_{SE}\,\{\mathbf{E}^h\}.
+```
+
+With the ordering $`(11,22,33,12,23,13)`$ this matrix is
+
+```math
+\mathbf{D}_{SE} =
+\begin{bmatrix}
+\lambda+2\mu & \lambda & \lambda & 0 & 0 & 0\\
+\lambda & \lambda+2\mu & \lambda & 0 & 0 & 0\\
+\lambda & \lambda & \lambda+2\mu & 0 & 0 & 0\\
+0 & 0 & 0 & \mu & 0 & 0\\
+0 & 0 & 0 & 0 & \mu & 0\\
+0 & 0 & 0 & 0 & 0 & \mu
+\end{bmatrix}.
+```
+
+The Lamé constants are computed from Young’s modulus $`E`$ and Poisson’s ratio $`\nu`$ as
+
+```math
+\lambda = \frac{E\,\nu}{(1+\nu)(1-2\nu)},
+\qquad
+\mu = \frac{E}{2(1+\nu)} .
+```
 
 ## Tasks
 
 1.  **Implementation.**  
-    Complete the two functions in the code. The driver `kinematics` loops over all elements and stores the results back into the `domain`; the worker `element_kinematics` computes $`\mathbf{F}^h`$ and $`\{\mathbf{E}^h\}`$ for one element at all of its quadrature points. Do not change the signatures or the expected return shapes.
+    Complete the material model and the kinetics loops without changing the given function signatures or the expected return shapes.
 
-    Use the lecture-note kinematics
+    *(a) Material model.* Complete `StVenantKirchhoff`. For one quadrature-point strain vector `E`, compute the Lamé constants, assemble $`\mathbf{D}_{SE}`$, and return both `D_SE` and the stress vector `PK2`.
 
-    ```math
-    \mathbf{F}^h = \mathbf{I} + \operatorname{Grad}\mathbf{u}^h,
-    \qquad
-    \mathbf{E}^h = \tfrac{1}{2}\!\left((\mathbf{F}^h)^{\intercal}\mathbf{F}^h
-    - \mathbf{I}\right).
-    ```
+    *(b) Element kinetics loop.* Complete `element_kinetics`, which evaluates the material model at every quadrature point of one element, and `kinetics`, which loops over all elements and stores `PK2` and `D_SE` back on the `domain`.
 
-    In component form, when the current nodal coordinates $`\mathbf{x}_I^e = \mathbf{X}_I^e + \mathbf{d}_I^e`$ are used directly,
-
-    ```math
-    F^h_{iA}(q)
-    = \sum_{I=1}^{n_{\mathrm{en}}} (x_I^e)_i\,N^e_{I,A}\big|_{q}
-    = \sum_I (x_I^e)_i\,\texttt{DxN[q,I,A]} .
-    ```
-
-    Store the Green–Lagrange strain in the lecture-note Voigt convention
-
-    ```math
-    \{\mathbf{E}^h\} =
-    \big[\,E^h_{11},\; E^h_{22},\; E^h_{33},\; 2E^h_{12},\; 2E^h_{23},\;
-    2E^h_{13}\,\big]^{\intercal} .
-    ```
+    The material model is passed into `element_kinetics` as the callable `mat`. This keeps the constitutive law separate from the element loop, so another material model can be used without changing the loop structure.
 
 2.  **Verification.**  
-    Verify your implementation on a single 8-node hexahedral element subjected to homogeneous deformations, for which $`\mathbf{F}^h`$ and $`\{\mathbf{E}^h\}`$ are constant in space and known analytically:
+    Use $`E=210\,\mathrm{GPa}`$ and $`\nu=0.3`$. Verify the implementation against closed-form strain states at one quadrature point, and then repeat the same checks through the element-level kinetics loop.
 
-    1.  *Uniaxial stretch*: prescribe the homogeneous deformation gradient $`\mathbf{F}_{\mathrm{ana}} = \operatorname{diag}(\lambda,1,1)`$ by setting the nodal displacements to $`\mathbf{d}_I^e = (\mathbf{F}_{\mathrm{ana}}-\mathbf{I})\mathbf{X}_I^e`$. Confirm the expected stretch and Green–Lagrange strain at every quadrature point.
+    1.  *Zero strain.* For $`\{\mathbf{E}^h\}=\mathbf{0}`$, confirm $`\{\mathbf{S}^h\}=\mathbf{0}`$ while $`\mathbf{D}_{SE}`$, stored as `D_SE`, is the nonzero stiffness matrix above.
 
-    2.  *Simple shear*: prescribe $`\mathbf{F}_{\mathrm{ana}} = \mathbf{I}+\gamma\,\mathbf{e}_1\otimes \mathbf{e}_2`$ using $`\mathbf{d}_I^e = (\mathbf{F}_{\mathrm{ana}}-\mathbf{I})\mathbf{X}_I^e`$. Check that the shear component $`E^h_{12}`$ is nonzero while the normal strains match the analytical result.
+    2.  *Uniaxial strain.* For $`E^h_{11}=\varepsilon`$ and all other strain components zero, confirm $`S^h_{11}=(\lambda+2\mu)\varepsilon`$, $`S^h_{22}=S^h_{33}=\lambda\varepsilon`$, and all shear stresses vanish.
 
-    3.  *Rigid rotation*: prescribe a proper rotation $`\mathbf{F}_{\mathrm{ana}}=\mathbf{R}`$ about the $`z`$-axis using $`\mathbf{d}_I^e = (\mathbf{R}-\mathbf{I})\mathbf{X}_I^e`$ and confirm $`\mathbf{E}^h \approx \mathbf{0}`$ to machine precision, even though $`\mathbf{F}^h \neq \mathbf{I}`$.
+    3.  *Pure shear.* For $`E^h_{12}=\gamma`$ and all other strain components zero, the Voigt input has fourth component $`2\gamma`$. Confirm that the only nonzero shear stress is $`S^h_{12}=2\mu\gamma`$.
+
+## Reference
+
+Holzapfel, G. A. (2000). *Nonlinear Solid Mechanics: A Continuum Approach for Engineering*. John Wiley & Sons, Chichester. ISBN 978-0-471-82319-3. See Eq. (6.151).
 
 ---
 ## Requirements
