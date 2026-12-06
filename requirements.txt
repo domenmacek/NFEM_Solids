@@ -1,0 +1,14 @@
+numpy
+scipy
+matplotlib
+pyvista
+jax
+meshio
+
+# Solver backends (platform-specific)
+pypardiso; platform_system != "Darwin" or platform_machine != "arm64"
+scikit-umfpack; platform_system == "Darwin" and platform_machine == "arm64"
+
+# For compiling Fortran files
+meson
+ninja
