@@ -4,7 +4,7 @@ Affiliation: RWTH Aachen University / Institute of Applied Mechanics (IFAM)
 Email: domen.macek@ifam.rwth-aachen.de
 
 Created: 2025-06-01
-Last Modified: 2026-05-23
+Last Modified: 2026-06-09
 
 License: MIT
 """
@@ -155,19 +155,85 @@ def mesh_hex8_cells(plotter: pv.Plotter, nodes_xyz: NDArray[np.float64], n_hex8:
     return mesh
 
 
-def plot_points(xyz: NDArray[np.float64], U: NDArray[np.float64]):
-    # Create figure and axes
-    fig, ax = plt.subplots()
+##########################################################################
+# plots: solutions
+##########################################################################
+def plot_results(quantities, domain, cells_arr, plt_conf):
 
-    # Plot points
-    ax.scatter(xyz[:, 0], xyz[:, 1], c='r', s=50)
-    ax.scatter(U[:, 0], U[:, 1], c='b', s=50)
+    nodes_xyz = domain.nodes
+    el_F = domain.el_F
+    el_PK2 = domain.el_PK2
+    n_el = domain.n_el    
+    U = domain.U
+    
+    if 'disp' in quantities:
+        plot_disp(U, nodes_xyz, n_el, cells_arr, plt_conf)
+            
+    return
 
-    plt.title('Polygon with Points and Edges')
-    plt.grid(True)
-    plt.show()
+
+def plot_disp(
+    U: NDArray[np.float64],
+    nodes_xyz: NDArray[np.float64],
+    n_cells: int,
+    cells_arr: NDArray[np.int64],
+    plt_conf: dict[str, Any],
+) -> None:
+    """Method for plotting displacements"""
+
+    plotter = pv.Plotter(
+        off_screen=not plt_conf['show'],
+        window_size=plt_conf['window_size'],
+        lighting='light_kit',  # multiple lights, softer shadows
+    )
+
+    displacement = np.zeros(nodes_xyz.shape, dtype=np.float64)
+
+    if cells_arr[0] == 8:
+        mesh = mesh_hex8_cells(plotter, nodes_xyz, n_cells, cells_arr, plt_conf)
+        displacement[:, :] = U.reshape(nodes_xyz.shape[0], 3)
+        
+    mag = np.linalg.norm(displacement, axis=1)
+
+    mesh['displacement'] = displacement
+    mesh['ux'] = displacement[:, 0]
+    mesh['uy'] = displacement[:, 1]
+    mesh['uz'] = displacement[:, 2]
+    mesh['disp_mag'] = mag
+    warped = mesh.warp_by_vector('displacement', factor=plt_conf['warp_factor'])
+
+    plotter.add_mesh(
+        warped,
+        scalars=plt_conf['component_to_color'],
+        # cmap="viridis",
+        # cmap="coolwarm",
+        cmap='jet',
+        # clim=[-abs(U[:,0]).max(), abs(U[:,0]).max()]  # symmetric color range
+        show_edges=plt_conf['show_edges'],
+        show_scalar_bar=False,  # disable automatic bar
+    )
+
+    comp = plt_conf.get('component_to_color', 'uy')
+    title_map = {
+        'ux': 'Displacement x-direction',
+        'uy': 'Displacement y-direction',
+        'uz': 'Displacement z-direction',
+        'disp_mag': 'Displacement magnitude',
+    }
+    title = title_map.get(comp, comp)
+    plotter.add_scalar_bar(title=title)
+
+    plotter.add_axes()  # adds the interactive 3D coordinate axes widget
+
+    set_plotter(plotter, plt_conf)
+    # plotter.show()
+
+    # Clean up
+    plotter.close()  # Important: closes rendering window and releases buffers
+    del plotter
 
     return
+
 
 
 plt_conf = {

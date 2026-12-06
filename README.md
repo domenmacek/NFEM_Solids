@@ -2,278 +2,80 @@
 
 This repository contains the teaching code for **NFEM for Solids**, a module at RWTH Aachen University created by Tim Brepols. Over seven exercises, you build a nonlinear finite element code for solid mechanics in Python, step by step: from a single 8-node hexahedral element to complete Newton–Raphson simulations that compare hyperelastic material models.
 
-> **Self-study branch: exercise 1 of 7.** Each exercise starts from the solution of the previous one.
+> **Self-study branch: exercise 2 of 7.** Each exercise starts from the solution of the previous one.
 >
-> - Next: `git checkout exercise-2` (contains the solution of this exercise)
+> - Previous: `git checkout exercise-1`
+> - Next: `git checkout exercise-3` (contains the solution of this exercise)
 
-# Exercise 1: 8-Node Hexahedral Element
+# Exercise 2: Kinematics
 
 ## Objective
 
-In this exercise, you will implement the following functions:
+In a finite-strain finite element formulation, the kinematic quantities are computed from the nodal motion of each element. Starting from the reference coordinates $`\mathbf{X}_I^e`$ and the nodal displacements $`\mathbf{d}_I^e`$, the current nodal coordinates $`\mathbf{x}_I^e`$ are formed and used to evaluate the deformation gradient $`\mathbf{F}^h`$ at the quadrature points. From this, the Green–Lagrange strain $`\mathbf{E}^h`$ provides a frame-indifferent measure of local deformation.
 
-- `GaussPoints()`
+The goal of this exercise is to implement these kinematic quantities in Python code and verify them using homogeneous deformations with known analytical results.
 
-- `Hex()`
+## Notation and Setting
 
-- `get_shapes_in_p()`
-
-- `Hex8()`
-
-The goal is to implement shape functions, shape function derivatives, Jacobians, and derivatives with respect to physical element coordinates for a linear 8-node hexahedral finite element.
-
-## Reference Element
-
-Following the lecture notes, the computations are carried out on a standard parent element. The parent coordinates are denoted by
+Consider a single element $`B_0^e`$ with $`n_{\mathrm{en}}`$ nodes. Following the notation of the lecture notes, local element nodes are indexed by $`I`$. Let $`\mathbf{X}_I^e \in \mathbb{R}^3`$ be the reference (material) coordinates of local node $`I`$ and let $`\mathbf{d}_I^e \in \mathbb{R}^3`$ be its nodal displacement vector, so the current (spatial) coordinates are
 
 ```math
-\boldsymbol{\xi}
+\mathbf{x}_I^e \;=\; \mathbf{X}_I^e + \mathbf{d}_I^e .
+```
+
+The geometry is interpolated isoparametrically with shape functions $`N_I^e(\boldsymbol{\xi})`$. At a quadrature point $`q`$ the gradients of the shape functions with respect to the *physical coordinates of the reference configuration*, i.e. the material coordinates $`\mathbf{X}`$, are
+
+```math
+\operatorname{Grad} N_I^e
 =
 \begin{bmatrix}
-\xi \\ \eta \\ \zeta
-\end{bmatrix}.
-```
-
-The parent element is defined by
-
-```math
-(\xi,\eta,\zeta)\in[-1,1]^3.
-```
-
-The local node numbering is
-
-```math
-\begin{array}{c|c}
-\text{Node} & (\xi,\eta,\zeta)\\
-\hline
-1 & (-1,-1,-1)\\
-2 & (+1,-1,-1)\\
-3 & (+1,+1,-1)\\
-4 & (-1,+1,-1)\\
-5 & (-1,-1,+1)\\
-6 & (+1,-1,+1)\\
-7 & (+1,+1,+1)\\
-8 & (-1,+1,+1)
-\end{array}
-```
-
-## Function `GaussPoints()`
-
-To numerically integrate quantities over the element volume, use a Gauss quadrature rule. For a linear Hex8 element, use a two-point Gauss rule in each coordinate direction. Let
-
-```math
-a=\frac{1}{\sqrt{3}}.
-```
-
-The complete three-dimensional quadrature rule contains the following discrete coordinates:
-
-```math
-\begin{array}{c|ccc|c}
-p & \xi^{(p)} & \eta^{(p)} & \zeta^{(p)} & w^{(p)} \\
-\hline
-1 & -a & -a & -a & 1 \\
-2 &  a & -a & -a & 1 \\
-3 &  a &  a & -a & 1 \\
-4 & -a &  a & -a & 1 \\
-5 & -a & -a &  a & 1 \\
-6 &  a & -a &  a & 1 \\
-7 &  a &  a &  a & 1 \\
-8 & -a &  a &  a & 1
-\end{array}
-```
-
-### Task 1
-
-Implement `GaussPoints()` such that it returns:
-
-1.  the coordinates of all eight Gauss points,
-
-2.  the corresponding integration weights.
-
-## Function `Hex()`
-
-For a Hex8 element, each shape function is obtained as a product of three linear factors in $`\xi`$, $`\eta`$, and $`\zeta`$. If the parent coordinates of node $`I`$ are denoted by $`(\xi_I,\eta_I,\zeta_I)`$, then
-
-```math
-N_I(\xi,\eta,\zeta)
-=
-\frac{1}{8}(1+\xi\xi_I)(1+\eta\eta_I)(1+\zeta\zeta_I),
-\qquad I=1,\ldots,8.
-```
-
-Equivalently,
-
-```math
-\begin{aligned}
-N_1 &= \frac{1}{8}(1-\xi)(1-\eta)(1-\zeta), &
-N_2 &= \frac{1}{8}(1+\xi)(1-\eta)(1-\zeta), \\
-N_3 &= \frac{1}{8}(1+\xi)(1+\eta)(1-\zeta), &
-N_4 &= \frac{1}{8}(1-\xi)(1+\eta)(1-\zeta), \\
-N_5 &= \frac{1}{8}(1-\xi)(1-\eta)(1+\zeta), &
-N_6 &= \frac{1}{8}(1+\xi)(1-\eta)(1+\zeta), \\
-N_7 &= \frac{1}{8}(1+\xi)(1+\eta)(1+\zeta), &
-N_8 &= \frac{1}{8}(1-\xi)(1+\eta)(1+\zeta).
-\end{aligned}
-```
-
-### Task 2
-
-Implement the eight trilinear shape functions $`N_1,\ldots,N_8.`$
-
-### Task 3
-
-Compute the parent-coordinate derivatives and store them as follows:
-
-1.  Compute
-
-    ```math
-    \frac{\partial N_i}{\partial \boldsymbol{\xi}}
-    =
-    \begin{pmatrix}
-    \frac{\partial N_i}{\partial \xi} \\
-    \frac{\partial N_i}{\partial \eta} \\
-    \frac{\partial N_i}{\partial \zeta}
-    \end{pmatrix}.
-    ```
-
-2.  Store the parent-coordinate derivatives in the matrix
-
-    ```math
-    \mathbf{D}_{\xi}N=
-    \begin{bmatrix}
-    \frac{\partial N_1}{\partial \xi} &
-    \frac{\partial N_1}{\partial \eta} &
-    \frac{\partial N_1}{\partial \zeta}
-    \\
-    \vdots & \vdots & \vdots
-    \\
-    \frac{\partial N_8}{\partial \xi} &
-    \frac{\partial N_8}{\partial \eta} &
-    \frac{\partial N_8}{\partial \zeta}
-    \end{bmatrix}.
-    ```
-
-## Function `get_shapes_in_p()`
-
-The values of the shape functions and their derivatives are needed at every Gauss point.
-
-Suppose
-
-```math
-\mathbf{g}^{(p)}
-=
-(\xi^{(p)},\eta^{(p)},\zeta^{(p)})
-```
-
-is the coordinate vector of Gauss point $`p`$.
-
-### Task 4
-
-For every Gauss point:
-
-1.  Evaluate the shape functions and the shape function derivatives.
-
-2.  Store all values in arrays containing data for all integration points.
-
-## Function `Hex8()`
-
-Consider the physical nodal coordinates of element $`e`$
-
-```math
-\mathbf{X}^e_I=(X^e_{I1},X^e_{I2},X^e_{I3})^\intercal.
-```
-
-The isoparametric mapping from the parent element to the physical element is
-
-```math
-\mathbf{X}^h(\boldsymbol{\xi})
-=
-\sum_{I=1}^{8}
-N_I(\boldsymbol{\xi})\,
-\mathbf{X}^e_I.
-```
-
-### Jacobian Matrix
-
-The Jacobian matrix is defined as
-
-```math
-\mathbf{J}^e(\boldsymbol{\xi})
-=
-\frac{\partial \mathbf{X}^h}{\partial \boldsymbol{\xi}}.
-```
-
-Its entries are obtained from the derivatives of the shape functions and the nodal coordinates. Componentwise,
-
-```math
-\frac{\partial X^h_A}{\partial \xi_j}
-=
-\sum_{I=1}^{8}X^e_{IA}\frac{\partial N_I}{\partial \xi_j},
-\qquad A,j=1,2,3.
-```
-
-In matrix form,
-
-```math
-\mathbf{J}^e(\boldsymbol{\xi})
-=
-\sum_{I=1}^{8}
-\mathbf{X}^e_I
-\left(\frac{\partial N_I}{\partial \boldsymbol{\xi}}\right)^\intercal.
-```
-
-### Task 5
-
-Implement the expression for the Jacobian matrix at each Gauss point.
-
-### Determinant
-
-The determinant $`\det(\mathbf{J}^e)`$ represents the local volume scaling between the parent element and the physical element. The determinant is needed when integrating over the physical element, because it transforms the parent-element volume measure into the physical volume measure:
-
-```math
-dV=\det(\mathbf{J}^e)\,d\widehat{V}.
-```
-
-For a valid element, the mapping must preserve orientation, so $`\det(\mathbf{J}^e)>0.`$
-
-### Task 6
-
-Compute $`\det(\mathbf{J}^e)`$ at each Gauss point and store the resulting values in an array.
-
-### Transformation of Derivatives
-
-The derivatives with respect to the physical element coordinates are required:
-
-```math
-\operatorname{Grad}N_I
-=
-\begin{pmatrix}
-\frac{\partial N_I}{\partial X_1} \\
-\frac{\partial N_I}{\partial X_2} \\
-\frac{\partial N_I}{\partial X_3}
-\end{pmatrix}.%^\intercal.
-```
-
-Using the chain rule,
-
-```math
-\frac{\partial N_I}{\partial \boldsymbol{\xi}}
-=
-(\mathbf{J}^e)^\intercal\operatorname{Grad}N_I,
+N^e_{I,1} & N^e_{I,2} & N^e_{I,3}
+\end{bmatrix}^{\intercal},
 \qquad
-\operatorname{Grad}N_I
-=
-(\mathbf{J}^e)^{-\intercal}
-\frac{\partial N_I}{\partial \boldsymbol{\xi}}.
+N^e_{I,A} = \frac{\partial N_I^e}{\partial X_A},
+\quad A=1,2,3 .
 ```
 
-### Task 7
+In the code skeleton these values are stored as `DxN[q, I, A]` $`= N^e_{I,A}|_{\boldsymbol{\xi}_q}`$. Displacement degrees of freedom are stored with three DOFs per node in a global vector $`\mathbf{d}`$, so local node $`I`$ owns the corresponding three entries in the element vector $`\mathbf{d}^e`$.
 
-Use the Jacobian transformation to:
+## Tasks
 
-1.  compute all shape function derivatives with respect to the physical element coordinates $`\mathbf{X}`$,
+1.  **Implementation.**  
+    Complete the two functions in the code. The driver `kinematics` loops over all elements and stores the results back into the `domain`; the worker `element_kinematics` computes $`\mathbf{F}^h`$ and $`\{\mathbf{E}^h\}`$ for one element at all of its quadrature points. Do not change the signatures or the expected return shapes.
 
-2.  store the resulting gradients for every shape function and every Gauss point.
+    Use the lecture-note kinematics
+
+    ```math
+    \mathbf{F}^h = \mathbf{I} + \operatorname{Grad}\mathbf{u}^h,
+    \qquad
+    \mathbf{E}^h = \tfrac{1}{2}\!\left((\mathbf{F}^h)^{\intercal}\mathbf{F}^h
+    - \mathbf{I}\right).
+    ```
+
+    In component form, when the current nodal coordinates $`\mathbf{x}_I^e = \mathbf{X}_I^e + \mathbf{d}_I^e`$ are used directly,
+
+    ```math
+    F^h_{iA}(q)
+    = \sum_{I=1}^{n_{\mathrm{en}}} (x_I^e)_i\,N^e_{I,A}\big|_{q}
+    = \sum_I (x_I^e)_i\,\texttt{DxN[q,I,A]} .
+    ```
+
+    Store the Green–Lagrange strain in the lecture-note Voigt convention
+
+    ```math
+    \{\mathbf{E}^h\} =
+    \big[\,E^h_{11},\; E^h_{22},\; E^h_{33},\; 2E^h_{12},\; 2E^h_{23},\;
+    2E^h_{13}\,\big]^{\intercal} .
+    ```
+
+2.  **Verification.**  
+    Verify your implementation on a single 8-node hexahedral element subjected to homogeneous deformations, for which $`\mathbf{F}^h`$ and $`\{\mathbf{E}^h\}`$ are constant in space and known analytically:
+
+    1.  *Uniaxial stretch*: prescribe the homogeneous deformation gradient $`\mathbf{F}_{\mathrm{ana}} = \operatorname{diag}(\lambda,1,1)`$ by setting the nodal displacements to $`\mathbf{d}_I^e = (\mathbf{F}_{\mathrm{ana}}-\mathbf{I})\mathbf{X}_I^e`$. Confirm the expected stretch and Green–Lagrange strain at every quadrature point.
+
+    2.  *Simple shear*: prescribe $`\mathbf{F}_{\mathrm{ana}} = \mathbf{I}+\gamma\,\mathbf{e}_1\otimes \mathbf{e}_2`$ using $`\mathbf{d}_I^e = (\mathbf{F}_{\mathrm{ana}}-\mathbf{I})\mathbf{X}_I^e`$. Check that the shear component $`E^h_{12}`$ is nonzero while the normal strains match the analytical result.
+
+    3.  *Rigid rotation*: prescribe a proper rotation $`\mathbf{F}_{\mathrm{ana}}=\mathbf{R}`$ about the $`z`$-axis using $`\mathbf{d}_I^e = (\mathbf{R}-\mathbf{I})\mathbf{X}_I^e`$ and confirm $`\mathbf{E}^h \approx \mathbf{0}`$ to machine precision, even though $`\mathbf{F}^h \neq \mathbf{I}`$.
 
 ---
 ## Requirements

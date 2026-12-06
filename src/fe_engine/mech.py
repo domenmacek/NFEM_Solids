@@ -4,18 +4,16 @@ Affiliation: RWTH Aachen University / Institute of Applied Mechanics (IFAM)
 Email: domen.macek@ifam.rwth-aachen.de
 
 Created: 2025-06-01
-Last Modified: 2026-05-23
+Last Modified: 2026-06-09
 
 License: MIT
 """
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.sparse import csr_matrix
-from scipy.sparse.linalg import cg, eigs, eigsh, minres, norm, splu, spsolve
 
 from src.element.hex8 import Hex8
-
+from src.fe_engine.assembler import assemble_F_int_F_ext
 
 def solve_problem( domain ):
     
@@ -30,5 +28,7 @@ def solve_problem( domain ):
         domain.el_DxN[el_ID] = el_DxN
         domain.el_weights[el_ID] = weights
         
+    F_int_i, F_ext_i = assemble_F_int_F_ext(domain)
     
     return
+

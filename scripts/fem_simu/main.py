@@ -4,7 +4,7 @@ Affiliation: RWTH Aachen University / Institute of Applied Mechanics (IFAM)
 Email: domen.macek@ifam.rwth-aachen.de
 
 Created: 2025-06-01
-Last Modified: 2026-06-02
+Last Modified: 2026-06-09
 
 License: MIT
 """
@@ -17,7 +17,7 @@ from src.fe_engine.mech import solve_problem
 
 from src.utils.BCs import get_BCs, get_force
 from src.utils.mesh import create_mesh_3D, read_mesh
-from src.utils.plot import plot_cells, plt_conf
+from src.utils.plot import plot_cells, plt_conf, plot_results
 from src.utils.structures import create_frame_mesh_3D, create_I_beam_mesh_3D
 
 
@@ -40,6 +40,9 @@ mesh_config: dict = {
     'show': True,  # plot mesh: yes / no
 }
 
+# quantities to plot
+quantities = ['disp', ]
+
 
 ######################################################
 plt_conf['show_edges'] = True
@@ -48,7 +51,7 @@ plt_conf['out_dir'] = './outputs/ex1/'
 plt_conf['show'] = True
 plt_conf['save'] = False # False
 plt_conf['views'] = [None,] # None, 'xy', 'yx',['xy', ]
-
+plt_conf['component_to_color'] = 'ux'
 
 ######################################################################################
 # run
@@ -67,7 +70,7 @@ def run( ):
     )
 
     elements: dict = {i: sublist for i, sublist in enumerate(cells)}
-
+    
     # Plot mesh
     if mesh_config['show']:
         plot_cells(nodes_xyz, len(cells), cells_arr, plt_conf)
@@ -80,10 +83,34 @@ def run( ):
     print('number of dofs:      ', nodes_xyz.shape[0] * nodes_xyz.shape[1])
     print()
 
+
+    # prescribe the displacements
+    ux = 0.1
+    uy = uz = 0.03
+    domain.U = 100*np.array([
+        0.0, 0.0, 0.0,   # Node 0
+        0.0, -uy, 0.0,   # Node 1
+        ux, 0.0,  0.0,   # Node 2
+        ux, -uy,  0.0,   # Node 3
+
+        0.0, 0.0, -uz,   # Node 4
+        0.0, -uy, -uz,   # Node 5
+        ux, 0.0,  -uz,   # Node 6
+        ux, -uy,  -uz,   # Node 7
+        
+    ], dtype=np.float64)
+    
+
     # solve the problem
     solve_problem(domain)
-    print(domain.el_detJ[0])
-    
+    np.set_printoptions(linewidth=200)
+    gp = 2 # Gauss point ID
+    print(f"deformation gradient:\n {domain.el_F[0][:,:,gp]}")
+    print(f"Green-Lagrange strain tensor:\n {domain.el_E[0][:,gp]}")
+
+    ### Plot the results ---------------------------------------------
+    plot_results(quantities, domain, cells_arr, plt_conf)
+
     return
 
 
